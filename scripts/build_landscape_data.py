@@ -7,7 +7,7 @@
 
 Reads ``data/fitness_data.csv`` (32,768 SARS-CoV-2 RBD genotypes over the 15
 mutations separating Wuhan Hu-1 from Omicron BA.1) and emits
-``viz/landscape_data.json``, fetched by ``viz/index.html``.
+``public/landscape_data.json``, copied unchanged by Vite into the static build.
 
 Fitness uses the thermodynamic form from Mohanty & Shakhnovich's ``fld-a``
 (``evotrap.py``, ``calc_fitness``), in which every term is a real occupancy
@@ -39,7 +39,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 CSV = ROOT / "data" / "fitness_data.csv"
-OUT = ROOT / "viz" / "landscape_data.json"
+OUT = ROOT / "public" / "landscape_data.json"
 
 # RT at 298 K in kcal/mol, as used by fld-a. Kept for documentation: the model
 # below consumes Kd directly, so RT never enters the arithmetic.

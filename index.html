@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Explore SARS-CoV-2 RBD fitness landscapes under two antibody environments.">
+  <title>Fitness Landscape Explorer</title>
+  <script type="module" src="/src/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#explorer">Skip to explorer</a>
+  <header class="hero"><div><p class="kicker">Omicron BA.1 RBD · 32,768 genotypes</p><h1>Fitness Landscape Explorer</h1><p>Compare two antibody environments across every combination of the 15 mutations separating Wuhan Hu-1 from Omicron BA.1.</p></div><div class="equation" aria-label="Fitness equals h divided by one plus h plus the sum of antibody occupancy">F = h / (1 + h + Σaᵢ)</div></header>
+  <main id="explorer">
+    <div id="status" class="status" role="status" aria-live="polite">Loading landscape data…</div>
+    <nav class="tabs" role="tablist" aria-label="Scientific views">
+      <button role="tab" aria-selected="true" data-view="spectrum">Spectrum</button><button role="tab" aria-selected="false" tabindex="-1" data-view="hypercube">Hypercube</button><button role="tab" aria-selected="false" tabindex="-1" data-view="pca">PCA</button><button role="tab" aria-selected="false" tabindex="-1" data-view="simulation">Evolution</button>
+    </nav>
+    <section class="environments" aria-label="Environment comparison">
+      <article class="environment env-a-card"><header><div><span class="badge">A</span><div><h2>Reference environment</h2><p>Striped cue throughout the comparison.</p></div></div><button id="copy" class="quiet" type="button">Copy A to B</button></header><div id="sliders-a"></div><dl id="stats-a" class="stats"><div><dt>Mean F</dt><dd>—</dd></div><div><dt>Max F</dt><dd>—</dd></div><div><dt>Local peaks</dt><dd>—</dd></div><div><dt>Mean order</dt><dd>—</dd></div></dl></article>
+      <article class="environment env-b-card"><header><div><span class="badge">B</span><div><h2>Designed environment</h2><p>Solid cue throughout the comparison.</p></div></div></header><div id="sliders-b"></div><dl id="stats-b" class="stats"><div><dt>Mean F</dt><dd>—</dd></div><div><dt>Max F</dt><dd>—</dd></div><div><dt>Local peaks</dt><dd>—</dd></div><div><dt>Mean order</dt><dd>—</dd></div></dl></article>
+    </section>
+    <section id="view-spectrum" role="tabpanel" aria-label="Walsh spectrum">
+      <div class="comparison"><figure><figcaption>A — reference</figcaption><div id="spectrum-a" class="chart"></div><p id="summary-a" class="sr-only"></p></figure><figure><figcaption>B — designed</figcaption><div id="spectrum-b" class="chart"></div><p id="summary-b" class="sr-only"></p></figure></div>
+      <article class="analysis"><h2>Order 1 · individual mutation effects</h2><p>Exact additive Walsh coefficients. Pattern and labels distinguish A from B as well as color.</p><div id="additive" class="wide-chart"></div></article>
+      <article class="analysis"><h2>Order 2 · pairwise interactions</h2><div class="comparison"><figure><figcaption>A — reference</figcaption><div id="heat-a"></div></figure><figure><figcaption>B — designed</figcaption><div id="heat-b"></div></figure></div></article>
+    </section>
+    <section id="view-hypercube" role="tabpanel" aria-label="Gray-coded hypercube landscapes" hidden><div class="view-tools"><label for="order">Keep Walsh orders</label><select id="order"><option value="1">≤ 1</option><option value="2">≤ 2</option><option value="3">≤ 3</option><option value="5">≤ 5</option><option value="15" selected>All · exact</option></select><label for="hyper-color">Color</label><select id="hyper-color"><option value="fitness">Fitness</option><option value="delta">ΔF · B minus A</option></select><span id="retained"></span></div><div class="comparison"><figure><figcaption>A — reference</figcaption><div id="hyper-a" class="plot"></div></figure><figure><figcaption>B — designed</figcaption><div id="hyper-b" class="plot"></div></figure></div></section>
+    <section id="view-pca" role="tabpanel" aria-label="PCA landscapes" hidden><div class="view-tools"><label for="projection">Projection</label><select id="projection"><option value="onehot">One-hot PCA</option><option value="effect">Effect-weighted PCA</option></select><label for="pca-color">Color</label><select id="pca-color"><option value="fitness">Fitness</option><option value="delta">ΔF · B minus A</option></select><span id="evr"></span></div><div class="comparison"><figure><figcaption>A — reference</figcaption><div id="pca-a" class="plot"></div></figure><figure><figcaption>B — designed</figcaption><div id="pca-b" class="plot"></div></figure></div></section>
+    <section id="view-simulation" role="tabpanel" aria-label="Wright–Fisher evolution" hidden><div class="view-tools"><button id="run" type="button">Run</button><button id="reset" type="button" class="quiet">Reset</button><label>Population <select id="population"><option>100</option><option selected>1000</option><option>10000</option></select></label><label>Mutation rate <select id="mutation"><option value="0.00001">10⁻⁵</option><option value="0.0001" selected>10⁻⁴</option><option value="0.001">10⁻³</option></select></label><label>Generations <select id="limit"><option>500</option><option>1000</option><option selected>2000</option></select></label><span id="sim-status"></span></div><div class="comparison"><figure><figcaption>A — reference</figcaption><div id="sim-a" class="chart"></div></figure><figure><figcaption>B — designed</figcaption><div id="sim-b" class="chart"></div></figure></div></section>
+    <details class="method"><summary>Methodology and interpretation</summary><div><h2>Why the Walsh spectrum?</h2><p>The Walsh–Hadamard basis is the graph Fourier basis of the genotype hypercube. Its decomposition is exact: order 1 is additive, order 2 is pairwise epistasis, and higher orders capture increasingly collective effects.</p><h2>Why the Gray-coded map?</h2><p>The 15-bit genotype splits across an 8-bit and 7-bit axis. Reflected Gray coding ensures every adjacent grid cell differs by exactly one mutation, with all 32,768 genotypes represented once.</p><h2>Why retain PCA?</h2><p>PCA is included for continuity, but the binary hypercube is degenerate: all 15 genotype dimensions have equal variance and any rotation is equally valid.</p><h2>Evolution model</h2><p>Eight haploid Wright–Fisher populations start at Wuhan Hu-1. Replicate seeds are paired across A and B, and selection always uses the full, unfiltered fitness landscape.</p></div></details>
+  </main>
+  <noscript>This explorer requires JavaScript to compute and render the landscape.</noscript>
+</body>
+</html>

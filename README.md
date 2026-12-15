@@ -105,23 +105,64 @@ grid then displays 65,152 of the 245,760 hypercube edges with no false adjacenci
 **Wright–Fisher.** Haploid populations start at the wild type and evolve by selection and mutation,
 with replicate *i* sharing a random seed between the two environments so comparisons are paired.
 
-## Layout
+## Application architecture
 
 ```
 data/fitness_data.csv          affinity data (Moulana et al., via Wang et al.)
-scripts/build_landscape_data.py  builds viz/landscape_data.json
-viz/index.html                 the interactive tool
-viz/landscape_data.json        generated payload (~1.7 MB)
+scripts/build_landscape_data.py  builds public/landscape_data.json
+public/landscape_data.json     generated payload (~1.7 MB; schema unchanged)
+src/numerics.js                fitness, Walsh, peak, and Gray-grid analysis
+src/simulation.js              deterministic Wright–Fisher implementation
+src/workers/                   independent analysis and simulation workers
+src/renderers.js               accessible SVG summaries
+src/app.js                     state, controls, Plotly, and worker orchestration
+tests/                         Vitest and Playwright coverage
 notebooks/                     PCA and Walsh-spectrum analyses
 ```
 
-Rebuild the payload with:
+The browser receives revisioned worker messages. Analysis keeps one active request plus the newest
+pending state and ignores stale results. Only the environment whose controls changed is recomputed;
+shared comparisons refresh after that result arrives. The Wright–Fisher worker remains independent,
+so a simulation cannot delay concentration updates.
+
+## Local development
+
+Node.js 22 LTS is required. Install the committed dependency graph and start Vite:
+
+```sh
+npm ci
+npm run dev
+```
+
+Build and preview the exact static artifact deployed to GitHub Pages:
+
+```sh
+npm run build
+npm run preview
+```
+
+Run numerical and worker-state unit tests with `npm test`. Install Playwright's browsers once with
+`npx playwright install chromium firefox webkit`, then run Chromium, Firefox, and WebKit coverage
+with `npm run test:e2e`.
+
+Rebuild the generated payload with:
 
 ```sh
 uv run scripts/build_landscape_data.py
 ```
 
 The script declares its own dependencies inline (PEP 723), so it needs no environment setup.
+The payload field names and numerical meaning remain compatible with the original visualization.
+
+## Browser support and deployment
+
+The application targets current Chrome, Edge, Firefox, and Safari. It uses ES modules, Web Workers,
+typed-array transfers, and WebGL, with no legacy-browser transpilation. All fonts are system fonts,
+Plotly is bundled, and production makes no third-party runtime requests.
+
+On pushes to `main`, GitHub Actions uses Node 22 and `npm ci`, installs all three browser engines,
+runs unit and end-to-end accessibility tests, builds with Vite, and deploys only `dist/` to GitHub
+Pages. The Vite base is relative, so project-site subpaths work without repository-specific config.
 
 ## References
 

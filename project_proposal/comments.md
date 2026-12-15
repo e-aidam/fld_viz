@@ -4,7 +4,6 @@ I think this is a really great idea! I've been thinking about visualization for 
 
 For the 2^15 fitness landscapes like for SARS-CoV-2, there's also the possibility of flattening a hypercube graph into a plane, and then adding vertical bars for fitness or something. (Happy to sketch this out at the chalkboard or over Zoom or something).
 
-
 For more complex landscapes, I think the PC idea is really nice, though I wonder if certain mutations might look like jumps on the reduced landscape even if they're actually like steps. Guess it's hard to know unless it's tested!
 
 Would be very cool to have the WF animations climb the landscape. 
