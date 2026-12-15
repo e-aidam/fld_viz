@@ -1,12 +1,13 @@
+<meta charset="utf-8">
 <title>Fitness Landscape Explorer</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.3/plotly.min.js"></script>
 <style>
   /* A printed-page treatment: warm paper, hairline rules, no shadows anywhere.
-     The Walsh-Hadamard spectrum is the primary view — two condition panels over
-     full-width coefficient readouts. The 3D PCA scatter is kept behind a toggle,
-     since its projection plane is provably degenerate.
+     The hypercube landscape is the primary view — two condition panels over
+     full-width readouts. The Walsh-Hadamard spectrum and the 3D PCA scatter are
+     kept behind the view toggle; the PCA projection plane is provably degenerate.
 
      Type has three roles and they do not overlap: serif carries the prose, mono
      carries every number, sans carries the interface chrome only.
@@ -105,6 +106,16 @@
     margin: 0;
   }
 
+  /* Which view you are on is navigation; everything in `.bar` below is a
+     filter that applies to the current view. They are deliberately not the
+     same control group and do not share a container. */
+  .viewbar {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    margin-bottom: var(--sp-3);
+  }
+  .viewbar .seg button { padding: var(--sp-2) var(--sp-4); font-size: var(--t-base); }
   .bar {
     display: flex;
     flex-wrap: wrap;
@@ -116,6 +127,10 @@
     padding: var(--sp-3) var(--sp-4);
   }
   .ctl { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+  /* `.ctl` and `.bar` set `display`, which outranks the user agent's
+     `[hidden] { display: none }`. Without these two rules the hidden attribute
+     applyView() sets is silently ignored and every filter shows on every view. */
+  .ctl[hidden], .bar[hidden] { display: none; }
   .seg {
     display: flex;
     border: 1px solid var(--line);
@@ -320,32 +335,6 @@
   .legend-row span { display: inline-flex; align-items: center; gap: 6px; }
   .legend-row i { display: inline-block; width: 9px; height: 9px; border-radius: 1px; }
 
-  .notes {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-top: 2px solid var(--line-strong);
-    border-radius: var(--radius-card);
-    padding: var(--sp-5);
-    display: grid;
-    gap: var(--sp-3);
-  }
-  .notes h3 {
-    margin: 0;
-    font-family: var(--font-mono);
-    font-size: var(--t-micro);
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--fg-dim);
-  }
-  .notes p {
-    margin: 0;
-    font-family: var(--font-serif);
-    font-size: var(--t-base);
-    color: var(--fg-dim);
-    max-width: 78ch;
-  }
-  .notes strong { color: var(--fg); font-weight: 600; }
   .mono {
     font-family: var(--font-mono);
     font-size: 0.86em;
@@ -379,15 +368,16 @@
     </p>
   </header>
 
-  <div class="bar">
-    <div class="ctl">
-      <span class="eyebrow">View</span>
-      <div class="seg" id="viewSeg">
-        <button type="button" data-view="spectrum" aria-pressed="true">Spectrum</button>
-        <button type="button" data-view="hyper" aria-pressed="false">Landscape (hypercube)</button>
-        <button type="button" data-view="landscape" aria-pressed="false">Landscape (PCA)</button>
-      </div>
+  <nav class="viewbar" aria-label="View">
+    <span class="eyebrow">View</span>
+    <div class="seg" id="viewSeg">
+      <button type="button" data-view="hyper" aria-pressed="true">Landscape (hypercube)</button>
+      <button type="button" data-view="landscape" aria-pressed="false">Landscape (PCA)</button>
+      <button type="button" data-view="spectrum" aria-pressed="false">Spectrum</button>
     </div>
+  </nav>
+
+  <div class="bar" id="filterBar">
     <div class="ctl" id="orderCtl" hidden>
       <span class="eyebrow">Keep orders</span>
       <div class="seg" id="orderSeg">
@@ -513,97 +503,6 @@
     <div class="legend-row" id="heatLegend"></div>
     <div class="shifts" id="shifts"></div>
   </section>
-
-  <div class="notes">
-    <h3>What this view is</h3>
-    <p>
-      <strong>The Walsh&ndash;Hadamard transform is the Fourier transform of a fitness landscape.</strong>
-      A landscape over 15 binary loci is a function on the hypercube, and the Walsh functions are
-      the eigenvectors of that hypercube's graph Laplacian, with eigenvalue
-      <span class="mono">2|S|</span>. So this basis is built on single-mutation steps rather than
-      imposed on top of them, and the decomposition is exact: all 32,768 coefficients, nothing
-      projected away. The order <span class="mono">|S|</span> is the epistatic order &mdash; order 1
-      is additive, order 2 pairwise, and so on &mdash; and mean order
-      <span class="mono">&lang;|S|&rang;</span> summarises ruggedness in one number.
-    </p>
-    <p>
-      <strong>This replaced the PCA view for a reason.</strong> PCA of the genotype encoding is
-      exactly degenerate here: all 15 eigenvalues are identical, so PC1 and PC2 hold 13.3% of the
-      variance and <em>any</em> rotation is an equally valid pair of axes. That is a property of the
-      hypercube, not of the encoding &mdash; the first non-trivial Laplacian eigenvalue has
-      multiplicity 15. The PCA landscape is still available under <em>Landscape (PCA)</em>, but its
-      horizontal plane carries almost no information and the spectrum does.
-    </p>
-    <p>
-      <strong>The hypercube gives position, the transform gives height.</strong> Under
-      <em>Landscape (hypercube)</em> the 15-bit genotype is split into 8 bits across and 7 bits up,
-      so all 32,768 genotypes tile a 256&times;128 grid with one cell each &mdash; nothing projected,
-      nothing discarded. Both axes are <strong>Gray-coded</strong>, which matters: with plain binary
-      only 50.3% of neighbouring cells would be real single-mutation neighbours, so half the visible
-      steps would be fiction. Gray coding makes it 100%, and the surface then shows 65,152 of the
-      245,760 true hypercube edges. The <em>keep orders</em> control sets the height to a Walsh
-      low-pass reconstruction &mdash; a filter in the exact Fourier basis of this graph rather than
-      an interpolation guess &mdash; and reports how much variance survives the cut.
-    </p>
-    <p>
-      <strong>The trajectories are Wright&ndash;Fisher, and the jumps are real.</strong> Eight
-      replicate populations per environment start at the wild type and evolve by selection and
-      mutation; replicate <em>i</em> shares a random seed between panels, so A and B differ because
-      of the landscape rather than the noise. Selection always acts on the true fitness, even when
-      the surface is drawn through a low-pass filter. One caveat about the picture: only 26.5% of
-      hypercube edges are grid-adjacent, so a single mutation often appears as a long leap across
-      the grid. That is unavoidable &mdash; no flat map of a 15-cube can keep every neighbour
-      nearby &mdash; but the Gray coding guarantees the converse, that every <em>adjacent</em> pair
-      really is one mutation apart.
-    </p>
-    <p>
-      <strong>The concentrations are real molar concentrations.</strong> Fitness uses the
-      thermodynamic form from Mohanty &amp; Shakhnovich's
-      <span class="mono">fld-a</span> (<span class="mono">evotrap.py</span>):
-      <span class="mono">F = h / (1 + h + &Sigma;&thinsp;a&#8336;)</span>, where
-      <span class="mono">h = [ACE2]/K<sub>D,ACE2</sub></span> and
-      <span class="mono">a&#8336; = [Ab&#8336;]/K<sub>D,Ab&#8336;</sub></span>. Because
-      <span class="mono">&Delta;G = RT&thinsp;ln K<sub>D</sub></span>, the Boltzmann factor
-      <span class="mono">e<sup>&minus;&Delta;G/RT</sup></span> is exactly
-      <span class="mono">1/K<sub>D</sub></span>, so the measured Tite-seq dissociation constants go
-      in directly and every term is a dimensionless occupancy ratio. Host receptor concentration is
-      fixed at <span class="mono">[ACE2] = 10 nM</span>, matching
-      <span class="mono">fld-a</span>'s <span class="mono">HOST_CONC</span>.
-    </p>
-    <p>
-      <strong>The fifth antibody is designed, not measured.</strong>
-      <span class="mono">FLD-a (designed)</span> is an antibody produced by
-      <span class="mono">fld-a</span>'s MCMC paratope design and scored with that paper's
-      calibrated Potts model, rather than by Tite-seq. That model was trained on the
-      LY-CoV555 epitope and sees only four antigen positions &mdash; RBD 484, 485, 486 and
-      493 &mdash; of which just two, <span class="mono">E484A</span> and
-      <span class="mono">Q493R</span>, vary across this hypercube. Its affinity therefore
-      takes <strong>four distinct values</strong> and is flat along the other thirteen
-      axes. That is the reach of the published model, not a shortcut: it binds at
-      7.5&ndash;280 pM, so <span class="mono">E484A</span> costs it about 25&times; in
-      affinity and it still holds the Omicron escape peak far more tightly than
-      LY-CoV555, which is floored there. Panel B opens with it alone at the same
-      10 nM the cocktail in panel A uses, so the two differ only in
-      <em>which</em> antibody is present: that one designed antibody pulls the
-      fitness peak to 0.749, below the 0.942 the four measured ones reach together.
-    </p>
-    <p>
-      <strong>Removing all antibody does not flatten the landscape.</strong> With every
-      concentration at zero, <span class="mono">F = h/(1 + h)</span>, which still varies with ACE2
-      affinity &mdash; from 0.001 to 0.991 across the 32,768 genotypes. Clear a panel's sliders to
-      see the bare ACE2-binding landscape. (The Wang et al. logistic form behaves differently here:
-      under it, zero antibody <em>is</em> exactly flat.)
-    </p>
-    <p>
-      <strong>This is not the equation behind the dataset's <span class="mono">pred_f</span>
-      column.</strong> That column comes from Wang et al. (2024), which softens
-      <span class="mono">ln K<sub>D</sub></span> by a fitted
-      <span class="mono">T = 1.6</span> rather than <span class="mono">RT</span>, and is fitted
-      separately for genotypes with and without T478K. Its concentration parameters therefore carry
-      fractional units and can never be expressed in molar. Both equations and the relationship
-      between them are written out in the project README.
-    </p>
-  </div>
 </div>
 
 <script>
@@ -628,7 +527,7 @@
   var D = null, n = 0;
   var codes, codeToRow, u, V = [], fA, fB, dF;
   var xy = {};
-  var proj = "onehot", colorMode = "fitness", view = "spectrum";
+  var proj = "onehot", colorMode = "fitness", view = "hyper";
   var maxOrder = N_LOCI, deltaLim = 1e-6;
   var cA = DEFAULT_A.slice(), cB = DEFAULT_B.slice();
   var hoverText = null, shortNames = null;
@@ -1716,6 +1615,13 @@
     document.getElementById("wfCard").hidden = !isHyper;
     document.getElementById("order1Card").hidden = !isSpec;
     document.getElementById("order2Card").hidden = !isSpec;
+    // Spectrum has no filters of its own, so the bar would otherwise render as
+    // an empty bordered box. Hide it whenever nothing inside it is showing.
+    var bar = document.getElementById("filterBar");
+    bar.hidden = !Array.prototype.some.call(bar.children, function (el) {
+      return !el.hidden;
+    });
+
     if (!isHyper && wfRunning) setRunning(false);
     if (isHyper) renderWFCharts();
 
