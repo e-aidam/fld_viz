@@ -1,0 +1,1852 @@
+<title>Fitness Landscape Explorer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@500;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.3/plotly.min.js"></script>
+<style>
+  /* A printed-page treatment: warm paper, hairline rules, no shadows anywhere.
+     The Walsh-Hadamard spectrum is the primary view — two condition panels over
+     full-width coefficient readouts. The 3D PCA scatter is kept behind a toggle,
+     since its projection plane is provably degenerate.
+
+     Type has three roles and they do not overlap: serif carries the prose, mono
+     carries every number, sans carries the interface chrome only.
+
+     This page commits to a single light theme. It deliberately does NOT respond
+     to prefers-color-scheme, so every colour below is the colour that ships. */
+  :root {
+    color-scheme: light;
+
+    /* Paper and ink */
+    --bg: #faf9f7;
+    --surface: #ffffff;
+    --surface-2: #f1efea;
+    --line: #ddd8d0;
+    --line-strong: #bdb6aa;
+    --fg: #1a1a18;
+    --fg-dim: #67625b;
+    --err: #a32f22;
+
+    /* Condition accents: A reference, B designed */
+    --accent-a: #0d6068;
+    --accent-b: #8c4a14;
+
+    /* Epistatic order 1..4+ */
+    --ord1: #2f5d8a;
+    --ord2: #b06a22;
+    --ord3: #3f7a52;
+    --ord4: #6f5a8c;
+
+    --font-serif: "Source Serif 4", ui-serif, Georgia, "Times New Roman", serif;
+    --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+    --t-micro: 0.68rem;
+    --t-small: 0.78rem;
+    --t-base: 0.875rem;
+    --t-body: 1rem;
+    --t-head: 1.05rem;
+
+    --sp-1: 4px;
+    --sp-2: 8px;
+    --sp-3: 12px;
+    --sp-4: 16px;
+    --sp-5: 20px;
+    --sp-6: 28px;
+    --radius-card: 4px;
+    --radius-ctl: 3px;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-serif);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  .wrap {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: var(--sp-6) 48px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-5);
+  }
+
+  header {
+    border-bottom: 1px solid var(--line-strong);
+    padding-bottom: var(--sp-5);
+  }
+  h1 {
+    font-family: var(--font-serif);
+    font-size: clamp(1.75rem, 1.3rem + 1.9vw, 2.6rem);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.15;
+    margin: var(--sp-2) 0 0;
+    text-wrap: balance;
+  }
+  .lede {
+    font-family: var(--font-serif);
+    font-size: var(--t-body);
+    color: var(--fg-dim);
+    margin: var(--sp-3) 0 0;
+    max-width: 68ch;
+  }
+
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: var(--t-micro);
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--fg-dim);
+    margin: 0;
+  }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-3) var(--sp-6);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    padding: var(--sp-3) var(--sp-4);
+  }
+  .ctl { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+  .seg {
+    display: flex;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-ctl);
+    overflow: hidden;
+  }
+  .seg button {
+    font: 500 var(--t-small)/1 var(--font-sans);
+    color: var(--fg-dim);
+    background: var(--surface);
+    border: 0;
+    padding: 7px 12px;
+    cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button:hover { background: var(--surface-2); }
+  .seg button[aria-pressed="true"] {
+    background: var(--surface-2);
+    color: var(--fg);
+    font-weight: 600;
+    box-shadow: inset 0 -2px 0 var(--accent-a);
+  }
+  .seg button:focus-visible { outline: 2px solid var(--accent-a); outline-offset: -2px; }
+  .evr {
+    font-family: var(--font-mono);
+    font-size: var(--t-small);
+    color: var(--fg-dim);
+    font-variant-numeric: tabular-nums;
+    margin: 0;
+  }
+  .evr b { color: var(--fg); font-weight: 600; }
+
+  .panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
+  @media (max-width: 900px) { .panels { grid-template-columns: minmax(0, 1fr); } }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .panel-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-2);
+    padding: var(--sp-3) var(--sp-4);
+    border-bottom: 1px solid var(--line-strong);
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 1px;
+    flex: none;
+    transform: translateY(-1px);
+  }
+  .panel-a .dot { background: var(--accent-a); }
+  .panel-b .dot { background: var(--accent-b); }
+  .panel-head h2 {
+    font-family: var(--font-serif);
+    font-size: var(--t-head);
+    font-weight: 600;
+    margin: 0;
+  }
+  .panel-head .tag { margin-left: auto; align-self: center; }
+
+  .chart { padding: var(--sp-3) var(--sp-3) var(--sp-1); }
+  .chart svg { display: block; width: 100%; height: auto; }
+  .plot { width: 100%; height: 400px; }
+  @media (max-width: 900px) { .plot { height: 320px; } }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    border-top: 1px solid var(--line-strong);
+    background: var(--surface-2);
+  }
+  .stat { padding: var(--sp-2) var(--sp-3); min-width: 0; }
+  .stat + .stat { border-left: 1px solid var(--line); }
+  .stat dt {
+    font-family: var(--font-mono);
+    font-size: var(--t-micro);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--fg-dim);
+    margin: 0 0 2px;
+  }
+  .stat dd {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: var(--t-base);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rail {
+    padding: var(--sp-3) var(--sp-4) var(--sp-4);
+    border-top: 1px solid var(--line);
+    display: grid;
+    gap: var(--sp-2);
+  }
+  .rail-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--sp-3);
+  }
+  .slider { display: grid; grid-template-columns: 1fr; gap: var(--sp-1); }
+  .slider-top {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--sp-2);
+    font-family: var(--font-mono);
+    font-size: var(--t-small);
+    font-variant-numeric: tabular-nums;
+  }
+  .slider-top span:first-child { color: var(--fg); }
+  .slider-top output { color: var(--fg-dim); }
+  input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent-a); }
+  .panel-b input[type="range"] { accent-color: var(--accent-b); }
+  input[type="range"]:focus-visible { outline: 2px solid var(--accent-a); outline-offset: 3px; }
+
+  .btn {
+    font: 500 var(--t-small)/1 var(--font-sans);
+    color: var(--fg-dim);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-ctl);
+    padding: 6px 10px;
+    cursor: pointer;
+  }
+  .btn:hover { color: var(--fg); background: var(--surface-2); }
+  .btn:focus-visible { outline: 2px solid var(--accent-a); outline-offset: 2px; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    padding: var(--sp-5) var(--sp-5) var(--sp-3);
+    min-width: 0;
+  }
+  .card > .figno {
+    font-family: var(--font-mono);
+    font-size: var(--t-micro);
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--fg-dim);
+    margin: 0 0 var(--sp-1);
+  }
+  .card > h3 {
+    margin: 0 0 var(--sp-1);
+    font-family: var(--font-serif);
+    font-size: var(--t-head);
+    font-weight: 600;
+  }
+  .card > p.sub {
+    margin: 0 0 var(--sp-4);
+    font-family: var(--font-serif);
+    color: var(--fg-dim);
+    font-size: var(--t-base);
+    max-width: 78ch;
+  }
+  .card svg { display: block; width: 100%; height: auto; }
+
+  .heatgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-5); }
+  @media (max-width: 900px) { .heatgrid { grid-template-columns: minmax(0, 1fr); } }
+  .heat-title {
+    font-family: var(--font-mono);
+    font-size: var(--t-micro);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--fg-dim);
+    margin: 0 0 var(--sp-2);
+  }
+
+  .shifts { margin-top: var(--sp-4); border-top: 1px solid var(--line); padding-top: var(--sp-3); }
+  .shift-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-2);
+    font-family: var(--font-mono);
+    font-size: var(--t-small);
+    font-variant-numeric: tabular-nums;
+    padding: 3px 0;
+  }
+  .shift-row .pair { color: var(--fg); min-width: 19ch; }
+  .shift-row .val { color: var(--fg-dim); }
+  .shift-row .arrow { color: var(--fg-dim); }
+
+  .legend-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1) var(--sp-4);
+    font-family: var(--font-mono);
+    font-size: var(--t-micro);
+    color: var(--fg-dim);
+    margin-top: var(--sp-2);
+  }
+  .legend-row span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend-row i { display: inline-block; width: 9px; height: 9px; border-radius: 1px; }
+
+  .notes {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-top: 2px solid var(--line-strong);
+    border-radius: var(--radius-card);
+    padding: var(--sp-5);
+    display: grid;
+    gap: var(--sp-3);
+  }
+  .notes h3 {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: var(--t-micro);
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--fg-dim);
+  }
+  .notes p {
+    margin: 0;
+    font-family: var(--font-serif);
+    font-size: var(--t-base);
+    color: var(--fg-dim);
+    max-width: 78ch;
+  }
+  .notes strong { color: var(--fg); font-weight: 600; }
+  .mono {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .loading {
+    display: grid;
+    place-items: center;
+    min-height: 220px;
+    color: var(--fg-dim);
+    font-family: var(--font-mono);
+    font-size: var(--t-small);
+    text-align: center;
+  }
+  .err { color: var(--err); }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Omicron BA.1 RBD &middot; 2<sup>15</sup> = 32,768 genotypes</p>
+    <h1>Fitness Landscape Explorer</h1>
+    <p class="lede">
+      Biophysical fitness for every combination of the 15 RBD mutations separating Wuhan Hu-1 from
+      Omicron BA.1, decomposed in the Walsh&ndash;Hadamard basis &mdash; the Fourier basis of the
+      genotype hypercube. Fitness is
+      <span class="mono">F = h/(1 + h + &Sigma;a&#8336;)</span> with every term a real occupancy
+      ratio, so the sliders are molar concentrations. Drag one and watch the epistatic structure
+      change, not just the height.
+    </p>
+  </header>
+
+  <div class="bar">
+    <div class="ctl">
+      <span class="eyebrow">View</span>
+      <div class="seg" id="viewSeg">
+        <button type="button" data-view="spectrum" aria-pressed="true">Spectrum</button>
+        <button type="button" data-view="hyper" aria-pressed="false">Landscape (hypercube)</button>
+        <button type="button" data-view="landscape" aria-pressed="false">Landscape (PCA)</button>
+      </div>
+    </div>
+    <div class="ctl" id="orderCtl" hidden>
+      <span class="eyebrow">Keep orders</span>
+      <div class="seg" id="orderSeg">
+        <button type="button" data-ord="1" aria-pressed="false">&le;1</button>
+        <button type="button" data-ord="2" aria-pressed="false">&le;2</button>
+        <button type="button" data-ord="3" aria-pressed="false">&le;3</button>
+        <button type="button" data-ord="5" aria-pressed="false">&le;5</button>
+        <button type="button" data-ord="15" aria-pressed="true">all</button>
+      </div>
+      <span class="evr" id="retained"></span>
+    </div>
+    <div class="ctl" id="wfCtl" hidden>
+      <span class="eyebrow">Evolution</span>
+      <button type="button" class="btn" id="wfRun">Run</button>
+      <button type="button" class="btn" id="wfReset">Reset</button>
+      <div class="seg" id="wfNSeg">
+        <button type="button" data-nn="100" aria-pressed="false">N=100</button>
+        <button type="button" data-nn="1000" aria-pressed="true">N=1000</button>
+        <button type="button" data-nn="10000" aria-pressed="false">N=10<sup>4</sup></button>
+      </div>
+      <div class="seg" id="wfMuSeg">
+        <button type="button" data-mu="0.00001" aria-pressed="false">&mu;=10<sup>&minus;5</sup></button>
+        <button type="button" data-mu="0.0001" aria-pressed="true">10<sup>&minus;4</sup></button>
+        <button type="button" data-mu="0.001" aria-pressed="false">10<sup>&minus;3</sup></button>
+      </div>
+      <div class="seg" id="wfLimitSeg">
+        <button type="button" data-lim="500" aria-pressed="false">500 gen</button>
+        <button type="button" data-lim="1000" aria-pressed="false">1,000</button>
+        <button type="button" data-lim="2000" aria-pressed="true">2,000</button>
+      </div>
+      <span class="evr" id="wfStatus"></span>
+    </div>
+    <div class="ctl" id="projCtl" hidden>
+      <span class="eyebrow">Projection</span>
+      <div class="seg" id="projSeg">
+        <button type="button" data-proj="onehot" aria-pressed="true">One-hot PCA</button>
+        <button type="button" data-proj="effect" aria-pressed="false">Effect-weighted</button>
+      </div>
+    </div>
+    <div class="ctl" id="colorCtl" hidden>
+      <span class="eyebrow">Colour</span>
+      <div class="seg" id="colorSeg">
+        <button type="button" data-mode="fitness" aria-pressed="true">Fitness</button>
+        <button type="button" data-mode="delta" aria-pressed="false">&Delta;F (B &minus; A)</button>
+      </div>
+    </div>
+    <p class="evr" id="evr" hidden>&nbsp;</p>
+  </div>
+
+  <div class="panels">
+    <section class="panel panel-a">
+      <div class="panel-head">
+        <span class="dot"></span>
+        <h2>A &mdash; reference environment</h2>
+        <button type="button" class="btn tag" id="copyAB">Copy A &rarr; B</button>
+      </div>
+      <div class="chart" id="chartA"><div class="loading">loading 32,768 genotypes&hellip;</div></div>
+      <div class="plot" id="hyperA" hidden></div>
+      <div class="plot" id="plotA" hidden></div>
+      <dl class="stats" id="statsA">
+        <div class="stat"><dt>Mean F</dt><dd>&mdash;</dd></div>
+        <div class="stat"><dt>Max F</dt><dd>&mdash;</dd></div>
+        <div class="stat"><dt>Local peaks</dt><dd>&mdash;</dd></div>
+        <div class="stat"><dt>Mean order</dt><dd>&mdash;</dd></div>
+      </dl>
+      <div class="rail" id="railA"></div>
+    </section>
+
+    <section class="panel panel-b">
+      <div class="panel-head">
+        <span class="dot"></span>
+        <h2>B &mdash; designed environment</h2>
+      </div>
+      <div class="chart" id="chartB"><div class="loading">loading&hellip;</div></div>
+      <div class="plot" id="hyperB" hidden></div>
+      <div class="plot" id="plotB" hidden></div>
+      <dl class="stats" id="statsB">
+        <div class="stat"><dt>Mean F</dt><dd>&mdash;</dd></div>
+        <div class="stat"><dt>Max F</dt><dd>&mdash;</dd></div>
+        <div class="stat"><dt>Local peaks</dt><dd>&mdash;</dd></div>
+        <div class="stat"><dt>Mean order</dt><dd>&mdash;</dd></div>
+      </dl>
+      <div class="rail" id="railB"></div>
+    </section>
+  </div>
+
+  <section class="card" id="wfCard" hidden>
+    <p class="figno">Figure 3</p>
+    <h3>Evolutionary traces &mdash; fitness against generation</h3>
+    <p class="sub">
+      Eight replicate Wright&ndash;Fisher populations per environment, each starting from the wild
+      type. Replicate <em>i</em> uses the same random seed in both panels, so the two environments
+      are compared on paired runs rather than independent noise. Selection always acts on the true
+      fitness, never on a low-passed surface.
+    </p>
+    <div class="heatgrid">
+      <div><p class="heat-title">A &mdash; reference environment</p><div id="wfChartA"></div></div>
+      <div><p class="heat-title">B &mdash; designed environment</p><div id="wfChartB"></div></div>
+    </div>
+  </section>
+
+  <section class="card" id="order1Card">
+    <p class="figno">Figure 1</p>
+    <h3>Order 1 &mdash; what each mutation contributes on its own</h3>
+    <p class="sub">
+      The additive part of the landscape, one coefficient per mutation. These are exact, not fitted.
+    </p>
+    <div id="order1Chart"></div>
+  </section>
+
+  <section class="card" id="order2Card">
+    <p class="figno">Figure 2</p>
+    <h3>Order 2 &mdash; which pairs of mutations interact</h3>
+    <p class="sub">
+      Pairwise Walsh coefficients. A non-zero cell means the two mutations together do something
+      their individual effects do not predict. Both maps share one colour scale, so they can be
+      compared directly.
+    </p>
+    <div class="heatgrid">
+      <div><p class="heat-title" id="heatTitleA">A</p><div id="heatA"></div></div>
+      <div><p class="heat-title" id="heatTitleB">B</p><div id="heatB"></div></div>
+    </div>
+    <div class="legend-row" id="heatLegend"></div>
+    <div class="shifts" id="shifts"></div>
+  </section>
+
+  <div class="notes">
+    <h3>What this view is</h3>
+    <p>
+      <strong>The Walsh&ndash;Hadamard transform is the Fourier transform of a fitness landscape.</strong>
+      A landscape over 15 binary loci is a function on the hypercube, and the Walsh functions are
+      the eigenvectors of that hypercube's graph Laplacian, with eigenvalue
+      <span class="mono">2|S|</span>. So this basis is built on single-mutation steps rather than
+      imposed on top of them, and the decomposition is exact: all 32,768 coefficients, nothing
+      projected away. The order <span class="mono">|S|</span> is the epistatic order &mdash; order 1
+      is additive, order 2 pairwise, and so on &mdash; and mean order
+      <span class="mono">&lang;|S|&rang;</span> summarises ruggedness in one number.
+    </p>
+    <p>
+      <strong>This replaced the PCA view for a reason.</strong> PCA of the genotype encoding is
+      exactly degenerate here: all 15 eigenvalues are identical, so PC1 and PC2 hold 13.3% of the
+      variance and <em>any</em> rotation is an equally valid pair of axes. That is a property of the
+      hypercube, not of the encoding &mdash; the first non-trivial Laplacian eigenvalue has
+      multiplicity 15. The PCA landscape is still available under <em>Landscape (PCA)</em>, but its
+      horizontal plane carries almost no information and the spectrum does.
+    </p>
+    <p>
+      <strong>The hypercube gives position, the transform gives height.</strong> Under
+      <em>Landscape (hypercube)</em> the 15-bit genotype is split into 8 bits across and 7 bits up,
+      so all 32,768 genotypes tile a 256&times;128 grid with one cell each &mdash; nothing projected,
+      nothing discarded. Both axes are <strong>Gray-coded</strong>, which matters: with plain binary
+      only 50.3% of neighbouring cells would be real single-mutation neighbours, so half the visible
+      steps would be fiction. Gray coding makes it 100%, and the surface then shows 65,152 of the
+      245,760 true hypercube edges. The <em>keep orders</em> control sets the height to a Walsh
+      low-pass reconstruction &mdash; a filter in the exact Fourier basis of this graph rather than
+      an interpolation guess &mdash; and reports how much variance survives the cut.
+    </p>
+    <p>
+      <strong>The trajectories are Wright&ndash;Fisher, and the jumps are real.</strong> Eight
+      replicate populations per environment start at the wild type and evolve by selection and
+      mutation; replicate <em>i</em> shares a random seed between panels, so A and B differ because
+      of the landscape rather than the noise. Selection always acts on the true fitness, even when
+      the surface is drawn through a low-pass filter. One caveat about the picture: only 26.5% of
+      hypercube edges are grid-adjacent, so a single mutation often appears as a long leap across
+      the grid. That is unavoidable &mdash; no flat map of a 15-cube can keep every neighbour
+      nearby &mdash; but the Gray coding guarantees the converse, that every <em>adjacent</em> pair
+      really is one mutation apart.
+    </p>
+    <p>
+      <strong>The concentrations are real molar concentrations.</strong> Fitness uses the
+      thermodynamic form from Mohanty &amp; Shakhnovich's
+      <span class="mono">fld-a</span> (<span class="mono">evotrap.py</span>):
+      <span class="mono">F = h / (1 + h + &Sigma;&thinsp;a&#8336;)</span>, where
+      <span class="mono">h = [ACE2]/K<sub>D,ACE2</sub></span> and
+      <span class="mono">a&#8336; = [Ab&#8336;]/K<sub>D,Ab&#8336;</sub></span>. Because
+      <span class="mono">&Delta;G = RT&thinsp;ln K<sub>D</sub></span>, the Boltzmann factor
+      <span class="mono">e<sup>&minus;&Delta;G/RT</sup></span> is exactly
+      <span class="mono">1/K<sub>D</sub></span>, so the measured Tite-seq dissociation constants go
+      in directly and every term is a dimensionless occupancy ratio. Host receptor concentration is
+      fixed at <span class="mono">[ACE2] = 10 nM</span>, matching
+      <span class="mono">fld-a</span>'s <span class="mono">HOST_CONC</span>.
+    </p>
+    <p>
+      <strong>Removing all antibody does not flatten the landscape.</strong> With every
+      concentration at zero, <span class="mono">F = h/(1 + h)</span>, which still varies with ACE2
+      affinity &mdash; from 0.001 to 0.991 across the 32,768 genotypes. Clear a panel's sliders to
+      see the bare ACE2-binding landscape. (The Wang et al. logistic form behaves differently here:
+      under it, zero antibody <em>is</em> exactly flat.)
+    </p>
+    <p>
+      <strong>This is not the equation behind the dataset's <span class="mono">pred_f</span>
+      column.</strong> That column comes from Wang et al. (2024), which softens
+      <span class="mono">ln K<sub>D</sub></span> by a fitted
+      <span class="mono">T = 1.6</span> rather than <span class="mono">RT</span>, and is fitted
+      separately for genotypes with and without T478K. Its concentration parameters therefore carry
+      fractional units and can never be expressed in molar. Both equations and the relationship
+      between them are written out in the project README.
+    </p>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var AB_SHORT = ["CB6", "LY-CoV555", "REGN10987", "S309"];
+  // Antibody concentrations in molar. A = reference cocktail at 10 nM each,
+  // B = a single antibody driven to 1 uM.
+  var DEFAULT_A = [1e-8, 1e-8, 1e-8, 1e-8];
+  var DEFAULT_B = [1e-6, 0, 0, 0];
+  var ACE_CONC = 1e-8;   // host receptor, fixed at fld-a's HOST_CONC
+  var N_LOCI = 15;
+  var SIZE = 1 << N_LOCI;
+
+  var D = null, n = 0;
+  var codes, codeToRow, u, V = [], fA, fB, dF;
+  var xy = {};
+  var proj = "onehot", colorMode = "fitness", view = "spectrum";
+  var maxOrder = N_LOCI, deltaLim = 1e-6;
+  var cA = DEFAULT_A.slice(), cB = DEFAULT_B.slice();
+  var hoverText = null, shortNames = null;
+  var ready = false, pending = false, landscapeDrawn = false;
+  var lastA = null, lastB = null;
+
+  function b64bytes(b64) {
+    var bin = atob(b64), len = bin.length, out = new Uint8Array(len);
+    for (var i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function f32(b64) { return new Float32Array(b64bytes(b64).buffer); }
+  function u16(b64) { return new Uint16Array(b64bytes(b64).buffer); }
+
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // ---- fitness -----------------------------------------------------------
+  // Mohanty & Shakhnovich's thermodynamic form (fld-a, evotrap.py calc_fitness):
+  //
+  //     F = h / (1 + h + sum_i a_i),  h = [ACE2]/Kd_ACE2,  a_i = [Ab_i]/Kd_Ab_i
+  //
+  // Since dG = RT ln Kd, the Boltzmann factor exp(-dG/RT) is exactly 1/Kd, so
+  // the measured Tite-seq dissociation constants go in directly and every
+  // concentration below is in molar. `u` holds 1/Kd for ACE2 and `V[k]` holds
+  // 1/Kd for antibody k.
+  function computeF(out, c) {
+    var v0 = V[0], v1 = V[1], v2 = V[2], v3 = V[3];
+    var c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3];
+    for (var i = 0; i < n; i++) {
+      var h = ACE_CONC * u[i];
+      out[i] = h / (1 + h + c0 * v0[i] + c1 * v1[i] + c2 * v2[i] + c3 * v3[i]);
+    }
+  }
+
+  function stats(f) {
+    var sum = 0, max = -Infinity, peaks = 0, i;
+    for (i = 0; i < n; i++) { sum += f[i]; if (f[i] > max) max = f[i]; }
+    for (var r = 0; r < n; r++) {
+      var code = codes[r], fr = f[r], isPeak = true;
+      for (var j = 0; j < N_LOCI; j++) {
+        if (f[codeToRow[code ^ (1 << j)]] > fr) { isPeak = false; break; }
+      }
+      if (isPeak) peaks++;
+    }
+    return { mean: sum / n, max: max, peaks: peaks };
+  }
+
+  // ---- Walsh-Hadamard ----------------------------------------------------
+  // The Walsh functions are the eigenvectors of the hypercube graph Laplacian
+  // (eigenvalue 2|S|), so this is the graph Fourier transform on the genotype
+  // graph itself. `codes` is a bijection onto 0..32767 with locus j at bit
+  // (14 - j), so a coefficient index is built from the same bit positions.
+  var ORDER = null, cubeBuf = null;
+
+  function bitOf(j) { return 1 << (N_LOCI - 1 - j); }
+
+  function initSpectrum() {
+    ORDER = new Uint8Array(SIZE);
+    for (var i = 1; i < SIZE; i++) ORDER[i] = ORDER[i >> 1] + (i & 1);
+    cubeBuf = new Float64Array(SIZE);
+  }
+
+  function fwht(a) {
+    for (var h = 1; h < a.length; h <<= 1) {
+      for (var i = 0; i < a.length; i += h << 1) {
+        for (var j = i; j < i + h; j++) {
+          var x = a[j], y = a[j + h];
+          a[j] = x + y;
+          a[j + h] = x - y;
+        }
+      }
+    }
+  }
+
+  function analyze(f) {
+    var i, k;
+    for (i = 0; i < n; i++) cubeBuf[codes[i]] = f[i];
+    fwht(cubeBuf);
+
+    var inv = 1 / SIZE, bins = new Float64Array(N_LOCI + 1), total = 0;
+    for (i = 1; i < SIZE; i++) {
+      var b = cubeBuf[i] * inv, p = b * b;
+      bins[ORDER[i]] += p;
+      total += p;
+    }
+    // Every concentration at zero gives an exactly flat landscape: no power to
+    // normalise against. Report that rather than dividing by zero.
+    if (!(total > 0)) return { flat: true, shares: null, mean: 0, variance: 0, m1: null, m2: null };
+
+    var shares = new Array(N_LOCI + 1), mean = 0;
+    shares[0] = 0;
+    for (k = 1; k <= N_LOCI; k++) {
+      shares[k] = bins[k] / total;
+      mean += k * shares[k];
+    }
+
+    var m1 = new Array(N_LOCI);
+    for (k = 0; k < N_LOCI; k++) m1[k] = cubeBuf[bitOf(k)] * inv;
+
+    var m2 = [];
+    for (var a = 0; a < N_LOCI; a++) {
+      m2.push(new Array(N_LOCI).fill(0));
+    }
+    for (a = 0; a < N_LOCI; a++) {
+      for (var c = a + 1; c < N_LOCI; c++) {
+        var val = cubeBuf[bitOf(a) | bitOf(c)] * inv;
+        m2[a][c] = val;
+        m2[c][a] = val;
+      }
+    }
+    return { flat: false, shares: shares, mean: mean, variance: total, m1: m1, m2: m2 };
+  }
+
+  // ---- Gray-coded hypercube layout ---------------------------------------
+  // The hypercube's automorphism group permutes all 15 loci freely, so no
+  // symmetry-respecting method can single out two axes — that is why every
+  // spectral/PCA layout here is degenerate. A layout must break the symmetry
+  // openly instead. Splitting the bit string does that without discarding
+  // anything: every genotype gets its own cell.
+  //
+  // The split must be GRAY-coded. With plain binary only 50.3% of grid
+  // adjacencies are real single-mutation neighbours (mean Hamming 1.957), so
+  // half the visible steps on the surface would be fiction. Reflected Gray code
+  // on both axes makes it 100%: every grid neighbour differs by exactly one
+  // mutation, and the grid shows 65,152 of the 245,760 hypercube edges.
+  var GRID_W = 256, GRID_H = 128;
+  var gridIdx = null, gridText = null;
+
+  function invGray(g) {
+    g ^= g >> 1;
+    g ^= g >> 2;
+    g ^= g >> 4;
+    return g;
+  }
+
+  function buildGrid() {
+    gridIdx = new Uint16Array(GRID_W * GRID_H);
+    var seen = new Uint8Array(GRID_W * GRID_H);
+    for (var r = 0; r < n; r++) {
+      var code = codes[r];
+      var col = invGray(code & 0xFF);          // low 8 bits  -> loci 7..14
+      var row = invGray((code >> 8) & 0x7F);   // high 7 bits -> loci 0..6
+      var cell = row * GRID_W + col;
+      if (seen[cell]) throw new Error("hypercube layout is not a bijection");
+      seen[cell] = 1;
+      gridIdx[cell] = r;
+    }
+    gridText = [];
+    for (var y = 0; y < GRID_H; y++) {
+      var line = new Array(GRID_W);
+      for (var x = 0; x < GRID_W; x++) line[x] = hoverText[gridIdx[y * GRID_W + x]];
+      gridText.push(line);
+    }
+  }
+
+  function toGrid(values, out) {
+    for (var y = 0; y < GRID_H; y++) {
+      var rowArr = out[y], base = y * GRID_W;
+      for (var x = 0; x < GRID_W; x++) rowArr[x] = values[gridIdx[base + x]];
+    }
+    return out;
+  }
+
+  function allocGrid() {
+    var g = [];
+    for (var y = 0; y < GRID_H; y++) g.push(new Float32Array(GRID_W));
+    return g;
+  }
+
+  // ---- Walsh low-pass ----------------------------------------------------
+  // Keep only coefficients with |S| <= k and transform back. This is a genuine
+  // low-pass filter in the exact Fourier basis of the genotype graph, not an
+  // interpolation: the spectrum says precisely how much variance survives.
+  var lpBuf = null;
+
+  function lowPass(f, k, out) {
+    if (k >= N_LOCI) {
+      for (var i = 0; i < n; i++) out[i] = f[i];
+      return out;
+    }
+    for (i = 0; i < n; i++) lpBuf[codes[i]] = f[i];
+    fwht(lpBuf);
+    for (i = 1; i < SIZE; i++) { if (ORDER[i] > k) lpBuf[i] = 0; }
+    fwht(lpBuf);
+    var inv = 1 / SIZE;
+    for (i = 0; i < n; i++) out[i] = lpBuf[codes[i]] * inv;
+    return out;
+  }
+
+  // ---- Wright-Fisher ------------------------------------------------------
+  // Haploid WF over the 15-locus hypercube, every replicate starting at the wild
+  // type (code 0 = Wuhan Hu-1). The population is held sparsely: occupancy stays
+  // well under 100 genotypes, so a generation costs O(occupied) rather than O(N)
+  // and the population size can be raised without slowing the animation.
+  var WF_REPS = 8;
+  var wfN = 1000, wfMu = 1e-4, wfRunning = false, wfGen = 0;
+  var wfA = null, wfB = null, wfRaf = null, wfLimit = 2000;
+  var GENS_PER_FRAME = 8, MAX_SERIES = 2000;
+  // The fitness series is one point per recorded frame. When it fills up, every
+  // other point is dropped and the interval doubles, keeping the history bounded
+  // without distorting the time axis. Under the 2,000-generation ceiling a run
+  // reaches only ~250 points, so this is a safety net rather than a hot path.
+  var wfFrames = 0, wfSampleEvery = 1, wfShouldSample = true;
+
+  function genAtIndex(i) { return i * GENS_PER_FRAME * wfSampleEvery; }
+
+  function decimateSeries() {
+    var all = wfA.concat(wfB);
+    for (var r = 0; r < all.length; r++) {
+      var s = all[r].series, out = [];
+      for (var i = 0; i < s.length; i += 2) out.push(s[i]);
+      all[r].series = out;
+    }
+    wfSampleEvery *= 2;
+  }
+
+  function makeRng(seed) {
+    var s = seed >>> 0 || 1;
+    return function () {
+      s ^= s << 13; s >>>= 0;
+      s ^= s >>> 17;
+      s ^= s << 5; s >>>= 0;
+      return s / 4294967296;
+    };
+  }
+
+  function binomial(nn, p, rnd) {
+    if (nn <= 0) return 0;
+    if (p <= 0) return 0;
+    if (p >= 1) return nn;
+    var mean = nn * p;
+    if (nn < 60 || mean < 12 || nn * (1 - p) < 12) {
+      // Direct inversion; nn is small or the distribution is skewed.
+      var k = 0;
+      for (var i = 0; i < nn; i++) if (rnd() < p) k++;
+      return k;
+    }
+    // Normal approximation with continuity correction, clamped to [0, nn].
+    var sd = Math.sqrt(mean * (1 - p));
+    var u1 = Math.max(rnd(), 1e-12), u2 = rnd();
+    var z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    var v = Math.round(mean + sd * z);
+    return v < 0 ? 0 : (v > nn ? nn : v);
+  }
+
+  function poisson(lambda, rnd) {
+    if (lambda <= 0) return 0;
+    if (lambda < 30) {
+      var el = Math.exp(-lambda), k = 0, p = 1;
+      do { k++; p *= rnd(); } while (p > el && k < 10000);
+      return k - 1;
+    }
+    var z = Math.sqrt(-2 * Math.log(Math.max(rnd(), 1e-12))) * Math.cos(2 * Math.PI * rnd());
+    var vv = Math.round(lambda + Math.sqrt(lambda) * z);
+    return vv < 0 ? 0 : vv;
+  }
+
+  function newReplicate(seed) {
+    return {
+      rnd: makeRng(seed),
+      gts: [0], cnts: [wfN],          // sparse population: codes and counts
+      path: [0],                      // dominant-genotype history
+      series: [],                     // mean fitness, subsampled
+      dom: 0, meanW: 0
+    };
+  }
+
+  function resetWF() {
+    wfGen = 0;
+    wfFrames = 0; wfSampleEvery = 1; wfShouldSample = true;
+    wfA = []; wfB = [];
+    for (var i = 0; i < WF_REPS; i++) {
+      // Paired seeds: replicate i sees the same random stream in both panels.
+      var seed = 1000003 * (i + 1) + 12345;
+      wfA.push(newReplicate(seed));
+      wfB.push(newReplicate(seed));
+    }
+    wfStep(wfA, fA, 0);   // seed the initial series point
+    wfStep(wfB, fB, 0);
+    wfGen = 0;
+  }
+
+  // One generation for every replicate in `reps`, selecting on `w` (row-indexed
+  // true fitness). `gens` of 0 just records the current state.
+  function wfStep(reps, w, gens) {
+    for (var r = 0; r < reps.length; r++) {
+      var rep = reps[r], rnd = rep.rnd;
+      for (var g = 0; g < gens; g++) {
+        var gts = rep.gts, cnts = rep.cnts, m = gts.length;
+        // --- selection: expected offspring proportional to count * fitness
+        var tot = 0, i;
+        var wts = new Float64Array(m);
+        for (i = 0; i < m; i++) {
+          var fi = w[codeToRow[gts[i]]];
+          wts[i] = cnts[i] * (fi > 0 ? fi : 1e-12);
+          tot += wts[i];
+        }
+        var ngts = [], ncnts = [], remaining = wfN, rest = tot;
+        if (!(tot > 0)) { ngts = gts.slice(); ncnts = cnts.slice(); }
+        else {
+          for (i = 0; i < m && remaining > 0; i++) {
+            var p = rest > 0 ? wts[i] / rest : 0;
+            var draw = (i === m - 1) ? remaining : binomial(remaining, p > 1 ? 1 : p, rnd);
+            if (draw > 0) { ngts.push(gts[i]); ncnts.push(draw); }
+            remaining -= draw;
+            rest -= wts[i];
+          }
+          // Sequential binomial must distribute exactly N; hand any shortfall
+          // from floating-point drift to the first surviving genotype.
+          if (remaining > 0) {
+            if (ncnts.length) ncnts[0] += remaining;
+            else { ngts.push(gts[0]); ncnts.push(remaining); }
+          }
+        }
+
+        // --- mutation: Poisson(N * L * mu) single-locus events
+        var M = poisson(wfN * N_LOCI * wfMu, rnd);
+        for (var e = 0; e < M; e++) {
+          var pick = -1, acc = rnd() * wfN, run = 0;
+          for (i = 0; i < ncnts.length; i++) { run += ncnts[i]; if (acc < run) { pick = i; break; } }
+          if (pick < 0 || ncnts[pick] <= 0) continue;
+          var nk = ngts[pick] ^ (1 << ((rnd() * N_LOCI) | 0));
+          ncnts[pick]--;
+          var at = ngts.indexOf(nk);
+          if (at >= 0) ncnts[at]++;
+          else { ngts.push(nk); ncnts.push(1); }
+        }
+
+        // --- compact away extinct genotypes
+        var kg = [], kc = [];
+        for (i = 0; i < ngts.length; i++) if (ncnts[i] > 0) { kg.push(ngts[i]); kc.push(ncnts[i]); }
+        rep.gts = kg; rep.cnts = kc;
+      }
+
+      // --- record dominant genotype and mean fitness
+      var bi = 0, bc = -1, sum = 0;
+      for (var j = 0; j < rep.cnts.length; j++) {
+        sum += rep.cnts[j] * w[codeToRow[rep.gts[j]]];
+        if (rep.cnts[j] > bc) { bc = rep.cnts[j]; bi = j; }
+      }
+      rep.meanW = sum / wfN;
+      var dom = rep.gts[bi];
+      if (dom !== rep.dom) { rep.dom = dom; rep.path.push(dom); }
+      if (wfShouldSample) rep.series.push(rep.meanW);
+    }
+  }
+
+  function wfPopSize(rep) {
+    var t = 0;
+    for (var i = 0; i < rep.cnts.length; i++) t += rep.cnts[i];
+    return t;
+  }
+
+  // ---- tiny SVG helpers --------------------------------------------------
+  function svgOpen(w, h, label) {
+    // role="img" needs an accessible name, or the chart announces as an
+    // unlabelled image. The <title> supplies it and doubles as a tooltip.
+    return '<svg viewBox="0 0 ' + w + ' ' + h + '" role="img"' +
+      (label ? ' aria-label="' + esc(label) + '"' : "") +
+      ' preserveAspectRatio="xMidYMid meet">' +
+      (label ? "<title>" + esc(label) + "</title>" : "");
+  }
+  function txt(x, y, s, opts) {
+    opts = opts || {};
+    return '<text x="' + x + '" y="' + y + '" style="font-family:var(--font-mono);font-size:' +
+      (opts.size || 11) + 'px;fill:' + (opts.fill || "var(--fg-dim)") +
+      (opts.weight ? ";font-weight:" + opts.weight : "") + '"' +
+      (opts.anchor ? ' text-anchor="' + opts.anchor + '"' : "") +
+      (opts.transform ? ' transform="' + opts.transform + '"' : "") +
+      ">" + esc(s) + "</text>";
+  }
+  function rect(x, y, w, h, style) {
+    return '<rect x="' + x + '" y="' + y + '" width="' + Math.max(0, w) +
+      '" height="' + Math.max(0, h) + '" style="' + style + '"/>';
+  }
+
+  var ORD_VAR = ["--ord1", "--ord2", "--ord3", "--ord4"];
+
+  // Diverging ramp for the order-2 interaction heatmap. The previous version
+  // used a fixed hue at fill-opacity |v|/lim, which washed toward whatever was
+  // behind the cell instead of through a defined midpoint — so equal-magnitude
+  // positive and negative coefficients did not read as equal. This interpolates
+  // in sRGB from ord1 (negative) through paper (zero) to ord2 (positive) at
+  // full opacity, which is what a diverging colourscale is supposed to do.
+  var DIV_NEG = [47, 93, 138];    // --ord1  #2f5d8a
+  var DIV_MID = [247, 245, 241];  // near --surface-2, a touch warmer
+  var DIV_POS = [176, 106, 34];   // --ord2  #b06a22
+
+  function diverge(v, lim) {
+    var t = lim > 0 ? Math.max(-1, Math.min(1, v / lim)) : 0;
+    var end = t < 0 ? DIV_NEG : DIV_POS;
+    var k = Math.abs(t), out = "#", i, c;
+    for (i = 0; i < 3; i++) {
+      c = Math.round(DIV_MID[i] + (end[i] - DIV_MID[i]) * k);
+      out += (c < 16 ? "0" : "") + c.toString(16);
+    }
+    return out;
+  }
+
+  // Replicate colours for the Wright-Fisher trace chart. The old palette was
+  // hsl(H 65% 48%) over hues [205,28,145,275,48,180,330,95]: 28/48 (orange and
+  // yellow) and 180/205 (cyan and blue) are near-indistinguishable at 1.8px.
+  // These eight are spaced in both hue and lightness so they stay separable.
+  // Minimum pairwise sRGB distance is 48, bounded by the blue/teal pair; an
+  // earlier eighth entry (#345b9e) sat 21 from #2f5d8a and read as the same
+  // blue at stroke width.
+  var REP_COL = [
+    "#2f5d8a", "#b0561f", "#3f7a52", "#6f5a8c",
+    "#1f8a92", "#8a2f3f", "#6b7a28", "#a33f7a"
+  ];
+
+  // ---- amplitude spectrum chart (per panel) ------------------------------
+  var N_ORDER_BARS = 6;   // orders 1..5 individually, then "6+"
+
+  function spectrumSVG(sp) {
+    var W = 640, H = 250, L = 46, R = 12, Tp = 16, B = 40;
+    var pw = W - L - R, ph = H - Tp - B;
+    var out = svgOpen(W, H, "Bar chart: share of fitness variance at each epistatic order");
+
+    if (sp.flat) {
+      out += txt(W / 2, H / 2, "flat landscape — no structure to decompose",
+        { anchor: "middle", size: 14 });
+      return out + "</svg>";
+    }
+
+    var vals = [];
+    for (var k = 1; k < N_ORDER_BARS; k++) vals.push({ label: String(k), v: sp.shares[k] });
+    var tail = 0;
+    for (k = N_ORDER_BARS; k <= N_LOCI; k++) tail += sp.shares[k];
+    vals.push({ label: N_ORDER_BARS + "+", v: tail });
+
+    // Gridlines and y labels at 0/25/50/75/100%.
+    for (var g = 0; g <= 4; g++) {
+      var gv = g * 25, gy = Tp + ph - (gv / 100) * ph;
+      out += '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy +
+        '" style="stroke:var(--line);stroke-width:1"/>';
+      out += txt(L - 8, gy + 4, gv + "%", { anchor: "end", size: 10 });
+    }
+
+    var slot = pw / vals.length, bw = Math.min(56, slot * 0.56);
+    for (var i = 0; i < vals.length; i++) {
+      var cx = L + slot * (i + 0.5);
+      var hgt = (vals[i].v) * ph;
+      var y = Tp + ph - hgt;
+      var fill = "var(" + ORD_VAR[Math.min(i, ORD_VAR.length - 1)] + ")";
+      out += rect(cx - bw / 2, y, bw, hgt, "fill:" + fill);
+      out += txt(cx, y - 5, (vals[i].v * 100).toFixed(1) + "%",
+        { anchor: "middle", size: 10.5, fill: "var(--fg)", weight: 500 });
+      out += txt(cx, Tp + ph + 17, vals[i].label, { anchor: "middle", size: 11 });
+    }
+    out += '<line x1="' + L + '" y1="' + (Tp + ph) + '" x2="' + (W - R) + '" y2="' + (Tp + ph) +
+      '" style="stroke:var(--fg-dim);stroke-width:1"/>';
+    out += txt(L + pw / 2, H - 6, "epistatic order  |S|", { anchor: "middle", size: 11 });
+    return out + "</svg>";
+  }
+
+  // ---- order-1 comparison chart (full width) -----------------------------
+  function order1SVG(spA, spB) {
+    var W = 1200, H = 300, L = 54, R = 14, Tp = 14, B = 86;
+    var pw = W - L - R, ph = H - Tp - B;
+    var out = svgOpen(W, H, "Diverging bar chart: order-1 Walsh coefficient per locus, conditions A and B");
+
+    if (spA.flat && spB.flat) {
+      out += txt(W / 2, H / 2, "both landscapes are flat — no coefficients to show",
+        { anchor: "middle", size: 14 });
+      return out + "</svg>";
+    }
+
+    var lim = 0, j;
+    for (j = 0; j < N_LOCI; j++) {
+      if (!spA.flat) lim = Math.max(lim, Math.abs(spA.m1[j]));
+      if (!spB.flat) lim = Math.max(lim, Math.abs(spB.m1[j]));
+    }
+    if (!(lim > 0)) lim = 1e-6;
+    lim *= 1.15;
+
+    var zero = Tp + ph / 2, half = ph / 2;
+    var yOf = function (v) { return zero - (v / lim) * half; };
+
+    [-1, -0.5, 0, 0.5, 1].forEach(function (t) {
+      var gy = zero - t * half;
+      out += '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy +
+        '" style="stroke:var(--line);stroke-width:1"/>';
+      out += txt(L - 8, gy + 4, (t * lim).toFixed(3), { anchor: "end", size: 10 });
+    });
+
+    var slot = pw / N_LOCI, bw = Math.min(16, slot * 0.34);
+    for (j = 0; j < N_LOCI; j++) {
+      var cx = L + slot * (j + 0.5);
+      if (!spA.flat) {
+        var va = spA.m1[j];
+        out += rect(cx - bw - 1.5, Math.min(zero, yOf(va)), bw, Math.abs(yOf(va) - zero),
+          "fill:var(--accent-a)");
+      }
+      if (!spB.flat) {
+        var vb = spB.m1[j];
+        out += rect(cx + 1.5, Math.min(zero, yOf(vb)), bw, Math.abs(yOf(vb) - zero),
+          "fill:var(--accent-b)");
+      }
+      out += txt(0, 0, shortNames[j], {
+        anchor: "end", size: 11,
+        transform: "translate(" + (cx + 4) + "," + (Tp + ph + 12) + ") rotate(-45)"
+      });
+    }
+    out += '<line x1="' + L + '" y1="' + zero + '" x2="' + (W - R) + '" y2="' + zero +
+      '" style="stroke:var(--fg-dim);stroke-width:1"/>';
+    return out + "</svg>";
+  }
+
+  // ---- order-2 heatmap ---------------------------------------------------
+  function heatSVG(sp, lim) {
+    var pad = 74, cell = 21, grid = cell * N_LOCI;
+    var W = pad + grid + 8, H = pad + grid + 8;
+    var out = svgOpen(W, H, "Matrix: order-2 Walsh interaction coefficient for each pair of loci");
+
+    if (sp.flat) {
+      out += txt(W / 2, H / 2, "flat — nothing to show", { anchor: "middle", size: 13 });
+      return out + "</svg>";
+    }
+    if (!(lim > 0)) lim = 1e-6;
+
+    for (var a = 0; a < N_LOCI; a++) {
+      out += txt(pad - 6, pad + cell * a + cell * 0.72, shortNames[a], { anchor: "end", size: 9.5 });
+      out += txt(0, 0, shortNames[a], {
+        anchor: "start", size: 9.5,
+        transform: "translate(" + (pad + cell * a + cell * 0.68) + "," + (pad - 6) + ") rotate(-90)"
+      });
+      for (var b = 0; b < N_LOCI; b++) {
+        var x = pad + cell * b, y = pad + cell * a;
+        if (a === b) {
+          out += rect(x, y, cell - 1, cell - 1, "fill:var(--surface-2)");
+          continue;
+        }
+        out += rect(x, y, cell - 1, cell - 1, "fill:" + diverge(sp.m2[a][b], lim));
+      }
+    }
+    return out + "</svg>";
+  }
+
+  function renderOrder2(spA, spB) {
+    var lim = 0, a, b;
+    [spA, spB].forEach(function (sp) {
+      if (sp.flat) return;
+      for (a = 0; a < N_LOCI; a++) {
+        for (b = a + 1; b < N_LOCI; b++) lim = Math.max(lim, Math.abs(sp.m2[a][b]));
+      }
+    });
+
+    document.getElementById("heatA").innerHTML = heatSVG(spA, lim);
+    document.getElementById("heatB").innerHTML = heatSVG(spB, lim);
+    document.getElementById("heatTitleA").textContent = "A — reference environment";
+    document.getElementById("heatTitleB").textContent = "B — designed environment";
+    document.getElementById("heatLegend").innerHTML =
+      '<span><i style="background:var(--ord1)"></i>negative interaction</span>' +
+      '<span><i style="background:var(--ord2)"></i>positive interaction</span>' +
+      '<span>scale &plusmn;' + lim.toFixed(4) + ' (shared)</span>';
+
+    var el = document.getElementById("shifts");
+    if (spA.flat || spB.flat) {
+      el.innerHTML = '<p class="evr">One landscape is flat, so there is no shift to report.</p>';
+      return;
+    }
+    var pairs = [];
+    for (a = 0; a < N_LOCI; a++) {
+      for (b = a + 1; b < N_LOCI; b++) {
+        pairs.push({ a: a, b: b, d: Math.abs(spB.m2[a][b] - spA.m2[a][b]) });
+      }
+    }
+    pairs.sort(function (p, q) { return q.d - p.d; });
+    var rows = '<p class="evr" style="margin-bottom:6px">Pairs whose interaction changes most from A to B</p>';
+    for (var i = 0; i < 6; i++) {
+      var p = pairs[i];
+      rows += '<div class="shift-row"><span class="pair">' +
+        esc(shortNames[p.a]) + " \u00d7 " + esc(shortNames[p.b]) + '</span>' +
+        '<span class="val">' + spA.m2[p.a][p.b].toFixed(4) + '</span>' +
+        '<span class="arrow">\u2192</span>' +
+        '<span class="val">' + spB.m2[p.a][p.b].toFixed(4) + '</span></div>';
+    }
+    el.innerHTML = rows;
+  }
+
+  // ---- fitness vs generation ---------------------------------------------
+  function seriesSVG(reps, showAvg) {
+    var W = 560, H = 274, L = 52, R = 12, Tp = 14, B = 50;
+    var pw = W - L - R, ph = H - Tp - B;
+    var out = svgOpen(W, H, "Line chart: mean population fitness against generation, one line per replicate");
+    var maxLen = 0, i, r;
+    for (r = 0; r < reps.length; r++) maxLen = Math.max(maxLen, reps[r].series.length);
+    if (maxLen < 2) {
+      out += txt(W / 2, H / 2, "press Run to start the simulation", { anchor: "middle", size: 13 });
+      return out + "</svg>";
+    }
+    for (var g = 0; g <= 4; g++) {
+      var gv = g / 4, gy = Tp + ph - gv * ph;
+      out += '<line x1="' + L + '" y1="' + gy + '" x2="' + (W - R) + '" y2="' + gy +
+        '" style="stroke:var(--line);stroke-width:1"/>';
+      out += txt(L - 8, gy + 4, gv.toFixed(2), { anchor: "end", size: 10 });
+    }
+    var xOf = function (k) { return L + (maxLen < 2 ? 0 : (k / (maxLen - 1)) * pw); };
+    var yOf = function (v) { return Tp + ph - Math.max(0, Math.min(1, v)) * ph; };
+    for (r = 0; r < reps.length; r++) {
+      var s = reps[r].series;
+      if (s.length < 2) continue;
+      var d = "";
+      for (i = 0; i < s.length; i++) d += (i ? "L" : "M") + xOf(i).toFixed(1) + " " + yOf(s[i]).toFixed(1);
+      out += '<path d="' + d + '" style="fill:none;stroke:' + REP_COL[r % REP_COL.length] +
+        ';stroke-width:1.8;stroke-linejoin:round;opacity:' +
+        (showAvg ? "0.38" : "0.85") + '"/>';
+    }
+
+    // Once the run stops, overlay the mean across replicates. During the
+    // animation it is left off so the individual trajectories stay readable.
+    if (showAvg) {
+      var avg = [], k;
+      for (i = 0; i < maxLen; i++) {
+        var sum = 0, cnt = 0;
+        for (r = 0; r < reps.length; r++) {
+          if (i < reps[r].series.length) { sum += reps[r].series[i]; cnt++; }
+        }
+        avg.push(cnt ? sum / cnt : 0);
+      }
+      var ad = "";
+      for (i = 0; i < avg.length; i++) ad += (i ? "L" : "M") + xOf(i).toFixed(1) + " " + yOf(avg[i]).toFixed(1);
+      out += '<path d="' + ad + '" style="fill:none;stroke:var(--fg);stroke-width:2.6;' +
+        'stroke-linejoin:round"/>';
+      var last = avg[avg.length - 1];
+      out += '<circle cx="' + xOf(avg.length - 1).toFixed(1) + '" cy="' + yOf(last).toFixed(1) +
+        '" r="3.2" style="fill:var(--fg)"/>';
+      out += txt(L, H - 20, "mean over " + reps.length + " replicates = " + last.toFixed(4),
+        { size: 10.5, fill: "var(--fg)", weight: 500 });
+    }
+
+    out += '<line x1="' + L + '" y1="' + (Tp + ph) + '" x2="' + (W - R) + '" y2="' + (Tp + ph) +
+      '" style="stroke:var(--fg-dim);stroke-width:1"/>';
+    out += txt(L, H - 6, "generation 0", { size: 10 });
+    out += txt(W - R, H - 6, genAtIndex(maxLen - 1).toLocaleString(), { anchor: "end", size: 10 });
+    out += txt(L - 40, Tp + ph / 2, "mean F", { anchor: "middle", size: 10,
+      transform: "rotate(-90 " + (L - 40) + " " + (Tp + ph / 2) + ")" });
+    return out + "</svg>";
+  }
+
+  function renderWFCharts() {
+    if (!wfA) return;
+    var showAvg = !wfRunning;
+    document.getElementById("wfChartA").innerHTML = seriesSVG(wfA, showAvg);
+    document.getElementById("wfChartB").innerHTML = seriesSVG(wfB, showAvg);
+    var el = document.getElementById("wfStatus");
+    if (el) {
+      var mA = 0, mB = 0;
+      for (var i = 0; i < WF_REPS; i++) { mA += wfA[i].meanW; mB += wfB[i].meanW; }
+      el.innerHTML = "gen <b>" + wfGen.toLocaleString() + "</b>" +
+        (wfLimit > 0 ? " / " + wfLimit.toLocaleString() : "") +
+        (wfComplete() ? " · <b>complete</b>" : "") +
+        " · mean F  A " + (mA / WF_REPS).toFixed(3) + "  B " + (mB / WF_REPS).toFixed(3) +
+        (maxOrder < N_LOCI ? " · selection on true fitness, surface filtered" : "");
+    }
+  }
+
+  function wfComplete() { return wfLimit > 0 && wfGen >= wfLimit; }
+
+  function wfTick() {
+    if (!wfRunning) return;
+    var step = GENS_PER_FRAME;
+    if (wfLimit > 0) step = Math.min(step, wfLimit - wfGen);
+    if (step > 0) {
+      wfFrames++;
+      wfShouldSample = (wfFrames % wfSampleEvery) === 0;
+      wfStep(wfA, fA, step);
+      wfStep(wfB, fB, step);
+      wfGen += step;
+      if (wfShouldSample && wfA[0].series.length >= MAX_SERIES) decimateSeries();
+    }
+    if (view === "hyper") drawHyper();
+    renderWFCharts();
+    if (wfComplete()) { setRunning(false); return; }
+    wfRaf = requestAnimationFrame(wfTick);
+  }
+
+  function setRunning(on) {
+    // Starting from a finished run begins a new one rather than stalling at the cap.
+    if (on && wfComplete()) { resetWF(); }
+    wfRunning = on;
+    var btn = document.getElementById("wfRun");
+    if (btn) btn.textContent = on ? "Pause" : (wfComplete() ? "Run again" : "Run");
+    if (on) wfRaf = requestAnimationFrame(wfTick);
+    else if (wfRaf) { cancelAnimationFrame(wfRaf); wfRaf = null; }
+    if (!on) renderWFCharts();
+  }
+
+  function writeStats(id, s, sp) {
+    var dd = document.getElementById(id).querySelectorAll("dd");
+    dd[0].textContent = s.mean.toFixed(4);
+    dd[1].textContent = s.max.toFixed(4);
+    dd[2].textContent = s.peaks.toLocaleString();
+    dd[3].textContent = sp.flat ? "\u2014" : sp.mean.toFixed(3);
+  }
+
+  function refreshReadouts() {
+    var spA = analyze(fA), spB = analyze(fB);
+    lastA = spA; lastB = spB;
+    writeStats("statsA", stats(fA), spA);
+    writeStats("statsB", stats(fB), spB);
+    document.getElementById("chartA").innerHTML = spectrumSVG(spA);
+    document.getElementById("chartB").innerHTML = spectrumSVG(spB);
+    document.getElementById("order1Chart").innerHTML = order1SVG(spA, spB);
+    renderOrder2(spA, spB);
+  }
+
+  // ---- hover labels (landscape view) -------------------------------------
+  function buildHover() {
+    var out = new Array(n);
+    for (var r = 0; r < n; r++) {
+      var code = codes[r], parts = [];
+      for (var j = 0; j < N_LOCI; j++) {
+        if (code & bitOf(j)) parts.push(shortNames[j]);
+      }
+      var label = parts.length ? "" : "wild type (Wuhan Hu-1)";
+      for (var k = 0; k < parts.length; k++) {
+        label += parts[k] + (k === parts.length - 1 ? "" : (k % 5 === 4 ? "<br>" : " \u00b7 "));
+      }
+      out[r] = "<b>" + parts.length + " mutations</b><br>" + label;
+    }
+    return out;
+  }
+
+  // ---- Plotly landscape (secondary) --------------------------------------
+  function tok(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  // Plotly is given font families as literal strings, so these two constants
+  // must be kept in step with --font-mono / --font-serif in the stylesheet.
+  var PLOT_MONO = "IBM Plex Mono, ui-monospace, monospace";
+  var PLOT_SERIF = "Source Serif 4, Georgia, serif";
+
+  function layoutFor(zRange) {
+    var fg = tok("--fg"), dim = tok("--fg-dim");
+    var line = tok("--line"), strong = tok("--line-strong");
+    var ax = {
+      gridcolor: line, zerolinecolor: strong, linecolor: strong,
+      tickfont: { color: dim, size: 9, family: PLOT_MONO },
+      titlefont: { color: dim, size: 11, family: PLOT_MONO }
+    };
+    return {
+      paper_bgcolor: "rgba(0,0,0,0)",
+      plot_bgcolor: "rgba(0,0,0,0)",
+      margin: { l: 0, r: 0, t: 0, b: 0 },
+      showlegend: false,
+      font: { color: fg, family: PLOT_SERIF },
+      scene: {
+        aspectmode: "cube",
+        xaxis: Object.assign({ title: "PC1" }, ax),
+        yaxis: Object.assign({ title: "PC2" }, ax),
+        zaxis: Object.assign({ title: "Fitness F", range: zRange }, ax)
+      }
+    };
+  }
+
+  function colorSpec(f) {
+    if (colorMode === "delta") {
+      var m = 0;
+      for (var i = 0; i < n; i++) { var a = Math.abs(dF[i]); if (a > m) m = a; }
+      if (m === 0) m = 1e-6;
+      return { color: dF, colorscale: "RdBu", reversescale: true, cmin: -m, cmax: m };
+    }
+    return { color: f, colorscale: "Cividis", cmin: 0, cmax: 1 };
+  }
+
+  function traceFor(f) {
+    var cs = colorSpec(f);
+    return {
+      type: "scatter3d", mode: "markers",
+      x: xy[proj].x, y: xy[proj].y, z: f,
+      text: hoverText, customdata: dF,
+      hovertemplate: "%{text}<br>F = %{z:.4f}<br>\u0394F = %{customdata:.4f}<extra></extra>",
+      marker: {
+        size: 1.8, color: cs.color, colorscale: cs.colorscale,
+        reversescale: !!cs.reversescale, cmin: cs.cmin, cmax: cs.cmax, opacity: 0.85
+      }
+    };
+  }
+
+  function zRangeOf(a, b) {
+    var lo = Infinity, hi = -Infinity, i;
+    for (i = 0; i < n; i++) {
+      if (a[i] < lo) lo = a[i];
+      if (a[i] > hi) hi = a[i];
+      if (b[i] < lo) lo = b[i];
+      if (b[i] > hi) hi = b[i];
+    }
+    var pad = (hi - lo) * 0.05 || 0.05;
+    return [lo - pad, hi + pad];
+  }
+
+  function zRange() { return zRangeOf(fA, fB); }
+
+  // ---- hypercube surface -------------------------------------------------
+  var hA = null, hB = null, hdA = null, zGridA = null, zGridB = null;
+  var cGridA = null, cGridB = null, hyperDrawn = false, lastZr = null;
+
+  function hyperLayout(zr) {
+    var lay = layoutFor(zr);
+    lay.scene.xaxis = Object.assign({}, lay.scene.xaxis, {
+      title: shortNames[7] + "…" + shortNames[14] + " (8 loci, Gray)",
+      showticklabels: false
+    });
+    lay.scene.yaxis = Object.assign({}, lay.scene.yaxis, {
+      title: shortNames[0] + "…" + shortNames[6] + " (7 loci, Gray)",
+      showticklabels: false
+    });
+    lay.scene.aspectmode = "manual";
+    lay.scene.aspectratio = { x: 1.6, y: 1, z: 0.8 };
+    return lay;
+  }
+
+  function surfaceTrace(zGrid, cGrid) {
+    var t = {
+      type: "surface",
+      z: zGrid,
+      text: gridText,
+      showscale: false,
+      hovertemplate: "%{text}<br>height = %{z:.4f}<extra></extra>",
+      contours: { x: { highlight: false }, y: { highlight: false }, z: { highlight: false } }
+    };
+    if (cGrid) {
+      t.surfacecolor = cGrid;
+      t.colorscale = "RdBu";
+      t.reversescale = true;
+      t.cmin = -deltaLim;
+      t.cmax = deltaLim;
+    } else {
+      t.colorscale = "Cividis";
+    }
+    return t;
+  }
+
+  function hyperHeights() {
+    lowPass(fA, maxOrder, hA);
+    lowPass(fB, maxOrder, hB);
+    toGrid(hA, zGridA);
+    toGrid(hB, zGridB);
+    if (colorMode === "delta") {
+      // Colour by the difference of what is actually drawn, so the colour and
+      // the two heights always describe the same filtered landscapes.
+      deltaLim = 0;
+      for (var i = 0; i < n; i++) {
+        hdA[i] = hB[i] - hA[i];
+        var a = Math.abs(hdA[i]);
+        if (a > deltaLim) deltaLim = a;
+      }
+      if (deltaLim === 0) deltaLim = 1e-6;
+      toGrid(hdA, cGridA);
+      toGrid(hdA, cGridB);
+    }
+  }
+
+  // Where a genotype sits on the Gray-coded grid, and how high the drawn
+  // surface is there. Dynamics use true fitness, but a path must rest on the
+  // terrain actually displayed, so z comes from the height grid.
+  function cellOf(code) {
+    return { col: invGray(code & 0xFF), row: invGray((code >> 8) & 0x7F) };
+  }
+
+  function wfOverlay(reps, zGrid, zr) {
+    if (!reps) return [];
+    var lift = (zr[1] - zr[0]) * 0.02;
+    var px = [], py = [], pz = [], mx = [], my = [], mz = [], mt = [];
+    for (var r = 0; r < reps.length; r++) {
+      var path = reps[r].path;
+      for (var i = 0; i < path.length; i++) {
+        var c = cellOf(path[i]);
+        px.push(c.col); py.push(c.row); pz.push(zGrid[c.row][c.col] + lift);
+      }
+      // null breaks the polyline so replicates are not joined end to end
+      px.push(null); py.push(null); pz.push(null);
+      var d = cellOf(reps[r].dom);
+      mx.push(d.col); my.push(d.row); mz.push(zGrid[d.row][d.col] + lift);
+      mt.push("replicate " + (r + 1) + "<br>mean F = " + reps[r].meanW.toFixed(4));
+    }
+    return [
+      {
+        type: "scatter3d", mode: "lines", x: px, y: py, z: pz,
+        line: { width: 3, color: tok("--accent-a") },
+        opacity: 0.55, hoverinfo: "skip", showlegend: false
+      },
+      {
+        type: "scatter3d", mode: "markers", x: mx, y: my, z: mz,
+        marker: { size: 5, color: tok("--accent-b"), line: { width: 1, color: tok("--surface") } },
+        text: mt, hovertemplate: "%{text}<extra></extra>", showlegend: false
+      }
+    ];
+  }
+
+  function drawHyper() {
+    hyperHeights();
+    var zr = zRangeOf(hA, hB);
+    var lay = hyperLayout(zr);
+    var cfg = { displayModeBar: false, responsive: true };
+    var useDelta = colorMode === "delta";
+    Plotly.react("hyperA",
+      [surfaceTrace(zGridA, useDelta ? cGridA : null)].concat(wfOverlay(wfA, zGridA, zr)), lay, cfg);
+    Plotly.react("hyperB",
+      [surfaceTrace(zGridB, useDelta ? cGridB : null)].concat(wfOverlay(wfB, zGridB, zr)), lay, cfg);
+    if (!hyperDrawn) {
+      link("hyperA", "hyperB");
+      link("hyperB", "hyperA");
+      hyperDrawn = true;
+    }
+  }
+
+  function updateRetained() {
+    var el = document.getElementById("retained");
+    if (!el) return;
+    if (!lastA || lastA.flat) { el.textContent = ""; return; }
+    if (maxOrder >= N_LOCI) { el.innerHTML = "<b>100%</b> of variance · exact"; return; }
+    var cum = 0;
+    for (var k = 1; k <= maxOrder; k++) cum += lastA.shares[k];
+    el.innerHTML = "<b>" + (cum * 100).toFixed(1) + "%</b> of panel A's variance kept";
+  }
+
+  var syncing = false;
+  function link(src, dst) {
+    document.getElementById(src).on("plotly_relayout", function (e) {
+      var cam = e["scene.camera"];
+      if (!cam || syncing) return;
+      syncing = true;
+      Plotly.relayout(dst, { "scene.camera": cam }).then(function () { syncing = false; });
+    });
+  }
+
+  function drawLandscape() {
+    var lay = layoutFor(zRange());
+    var cfg = { displayModeBar: false, responsive: true };
+    Plotly.react("plotA", [traceFor(fA)], lay, cfg);
+    Plotly.react("plotB", [traceFor(fB)], lay, cfg);
+    if (!landscapeDrawn) {
+      link("plotA", "plotB");
+      link("plotB", "plotA");
+      landscapeDrawn = true;
+    }
+  }
+
+  function restyleLandscape() {
+    if (!landscapeDrawn) return;
+    var csA = colorSpec(fA), csB = colorSpec(fB), zr = zRange();
+    [["plotA", csA, fA], ["plotB", csB, fB]].forEach(function (t) {
+      Plotly.restyle(t[0], {
+        z: [t[2]], customdata: [dF],
+        "marker.color": [t[1].color], "marker.colorscale": [t[1].colorscale],
+        "marker.reversescale": [!!t[1].reversescale],
+        "marker.cmin": [t[1].cmin], "marker.cmax": [t[1].cmax]
+      });
+      Plotly.relayout(t[0], { "scene.zaxis.range": zr });
+    });
+  }
+
+  // ---- update loop -------------------------------------------------------
+  function recompute() {
+    computeF(fA, cA);
+    computeF(fB, cB);
+    for (var i = 0; i < n; i++) dF[i] = fB[i] - fA[i];
+    refreshReadouts();
+    updateRetained();
+    // The fitness function just changed, so any run in progress is evolving on a
+    // landscape that no longer exists. Restart rather than silently continuing.
+    if (wfA) { resetWF(); renderWFCharts(); }
+    restyleLandscape();
+    if (hyperDrawn && view === "hyper") drawHyper();
+  }
+
+  function schedule() {
+    if (!ready || pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; recompute(); });
+  }
+
+  // ---- controls ----------------------------------------------------------
+  // Slider position 0 means no antibody; 1..200 spans 1 pM to 100 uM on a log
+  // scale, which covers the whole range where these Kd values matter.
+  var C_LO = -12, C_HI = -4;
+  function posToC(p) {
+    return p === 0 ? 0 : Math.pow(10, C_LO + (p - 1) * (C_HI - C_LO) / 199);
+  }
+  function cToPos(c) {
+    if (!(c > 0)) return 0;
+    var p = Math.round(1 + (Math.log10(c) - C_LO) * 199 / (C_HI - C_LO));
+    return Math.max(1, Math.min(200, p));
+  }
+  function fmtC(c) {
+    if (!(c > 0)) return "none";
+    var units = [[1e-12, "pM"], [1e-9, "nM"], [1e-6, "µM"], [1e-3, "mM"]];
+    for (var i = units.length - 1; i >= 0; i--) {
+      if (c >= units[i][0] || i === 0) {
+        var v = c / units[i][0];
+        return (v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toPrecision(2)) +
+          " " + units[i][1];
+      }
+    }
+    return c.toExponential(1) + " M";
+  }
+
+  function buildRail(railId, panel, cArr) {
+    var rail = document.getElementById(railId);
+    var head = document.createElement("div");
+    head.className = "rail-head";
+    head.innerHTML = '<span class="eyebrow">Antibody concentration (molar)</span>' +
+      '<button type="button" class="btn">Clear all</button>';
+    rail.appendChild(head);
+    head.querySelector("button").addEventListener("click", function () {
+      for (var k = 0; k < 4; k++) setSlider(panel, k, 0);
+      schedule();
+    });
+
+    AB_SHORT.forEach(function (name, k) {
+      var row = document.createElement("div");
+      row.className = "slider";
+      var sid = "c-" + panel + "-" + k;
+      row.innerHTML =
+        '<div class="slider-top"><span>' + name + '</span>' +
+        '<output for="' + sid + '" id="out-' + panel + '-' + k + '"></output></div>' +
+        '<input type="range" id="' + sid + '" min="0" max="200" step="1" ' +
+        'aria-label="' + name + ' concentration, panel ' + panel + '">';
+      rail.appendChild(row);
+      var input = row.querySelector("input");
+      input.value = cToPos(cArr[k]);
+      input.addEventListener("input", function () {
+        var c = posToC(parseInt(input.value, 10));
+        (panel === "A" ? cA : cB)[k] = c;
+        document.getElementById("out-" + panel + "-" + k).textContent = fmtC(c);
+        schedule();
+      });
+      document.getElementById("out-" + panel + "-" + k).textContent = fmtC(cArr[k]);
+    });
+  }
+
+  function setSlider(panel, k, c) {
+    var input = document.getElementById("c-" + panel + "-" + k);
+    input.value = cToPos(c);
+    (panel === "A" ? cA : cB)[k] = c;
+    document.getElementById("out-" + panel + "-" + k).textContent = fmtC(c);
+  }
+
+  function updateEvr() {
+    var e = D.evr;
+    var pct = function (x) { return (x * 100).toFixed(1) + "%"; };
+    var el = document.getElementById("evr");
+    if (proj === "onehot") {
+      el.innerHTML = "PC1 " + pct(e.onehot[0]) + " + PC2 " + pct(e.onehot[1]) +
+        " = <b>" + pct(e.onehotSum2) + "</b> of variance \u00b7 eigenvalues equal, axes arbitrary";
+    } else {
+      el.innerHTML = "PC1 " + pct(e.effect[0]) + " + PC2 " + pct(e.effect[1]) +
+        " = <b>" + pct(e.effectSum2) + "</b> of variance \u00b7 loci weighted by fitness effect";
+    }
+  }
+
+  function wireSeg(id, attr, onPick) {
+    var seg = document.getElementById(id);
+    seg.addEventListener("click", function (ev) {
+      var btn = ev.target.closest("button");
+      if (!btn) return;
+      Array.prototype.forEach.call(seg.querySelectorAll("button"), function (b) {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      onPick(btn.getAttribute(attr));
+    });
+  }
+
+  function applyView() {
+    var isSpec = view === "spectrum";
+    var isHyper = view === "hyper";
+    var isPca = view === "landscape";
+
+    ["chartA", "chartB"].forEach(function (id) { document.getElementById(id).hidden = !isSpec; });
+    ["hyperA", "hyperB"].forEach(function (id) { document.getElementById(id).hidden = !isHyper; });
+    ["plotA", "plotB"].forEach(function (id) { document.getElementById(id).hidden = !isPca; });
+
+    document.getElementById("projCtl").hidden = !isPca;
+    document.getElementById("evr").hidden = !isPca;
+    document.getElementById("colorCtl").hidden = isSpec;
+    document.getElementById("orderCtl").hidden = !isHyper;
+    document.getElementById("wfCtl").hidden = !isHyper;
+    document.getElementById("wfCard").hidden = !isHyper;
+    document.getElementById("order1Card").hidden = !isSpec;
+    document.getElementById("order2Card").hidden = !isSpec;
+    if (!isHyper && wfRunning) setRunning(false);
+    if (isHyper) renderWFCharts();
+
+    // Plotly cannot size itself inside a hidden container, so both 3D views are
+    // drawn lazily on first reveal and resized on later ones.
+    if (isHyper) {
+      if (!hyperDrawn) drawHyper();
+      else {
+        drawHyper();
+        Plotly.Plots.resize("hyperA");
+        Plotly.Plots.resize("hyperB");
+      }
+      updateRetained();
+    } else if (isPca) {
+      if (!landscapeDrawn) drawLandscape();
+      else {
+        Plotly.Plots.resize("plotA");
+        Plotly.Plots.resize("plotB");
+      }
+    }
+  }
+
+  // ---- boot --------------------------------------------------------------
+  function boot(data) {
+      D = data;
+      n = D.n;
+      codes = u16(D.codes);
+      // 1/Kd for ACE2 and for each antibody, in M^-1.
+      u = f32(D.cols.kaAce);
+      V = [f32(D.cols.ka0), f32(D.cols.ka1), f32(D.cols.ka2), f32(D.cols.ka3)];
+      xy.onehot = { x: f32(D.cols.xOnehot), y: f32(D.cols.yOnehot) };
+      xy.effect = { x: f32(D.cols.xEffect), y: f32(D.cols.yEffect) };
+      shortNames = D.mutations.map(function (m) { return m.replace(/^S:/, ""); });
+
+      if (!(D.fullCube === true && n === SIZE)) {
+        throw new Error("the spectrum needs a complete hypercube; this file has " + n + " genotypes");
+      }
+      initSpectrum();
+
+      codeToRow = new Uint16Array(SIZE);
+      for (var r = 0; r < n; r++) codeToRow[codes[r]] = r;
+
+      fA = new Float32Array(n);
+      fB = new Float32Array(n);
+      dF = new Float32Array(n);
+      hA = new Float32Array(n);
+      hB = new Float32Array(n);
+      hdA = new Float32Array(n);
+      lpBuf = new Float64Array(SIZE);
+      zGridA = allocGrid();
+      zGridB = allocGrid();
+      cGridA = allocGrid();
+      cGridB = allocGrid();
+      hoverText = buildHover();
+      buildGrid();
+
+      computeF(fA, cA);
+      computeF(fB, cB);
+      for (var i = 0; i < n; i++) dF[i] = fB[i] - fA[i];
+
+      refreshReadouts();
+      resetWF();
+      buildRail("railA", "A", cA);
+      buildRail("railB", "B", cB);
+      updateEvr();
+      applyView();
+      ready = true;
+
+      wireSeg("viewSeg", "data-view", function (v) { view = v; applyView(); });
+      document.getElementById("wfRun").addEventListener("click", function () {
+        setRunning(!wfRunning);
+      });
+      document.getElementById("wfReset").addEventListener("click", function () {
+        setRunning(false);
+        resetWF();
+        renderWFCharts();
+        if (view === "hyper") drawHyper();
+      });
+      wireSeg("wfNSeg", "data-nn", function (v) {
+        wfN = parseInt(v, 10);
+        setRunning(false); resetWF(); renderWFCharts();
+        if (view === "hyper") drawHyper();
+      });
+      wireSeg("wfMuSeg", "data-mu", function (v) {
+        wfMu = parseFloat(v);
+        setRunning(false); resetWF(); renderWFCharts();
+        if (view === "hyper") drawHyper();
+      });
+      wireSeg("wfLimitSeg", "data-lim", function (v) {
+        // 2,000 generations is the ceiling. Lowering the cap below the current
+        // generation ends the run where it stands rather than discarding it.
+        wfLimit = parseInt(v, 10);
+        if (wfComplete()) setRunning(false);
+        renderWFCharts();
+      });
+      wireSeg("orderSeg", "data-ord", function (k) {
+        maxOrder = parseInt(k, 10);
+        updateRetained();
+        if (view === "hyper") drawHyper();
+      });
+      wireSeg("projSeg", "data-proj", function (p) {
+        proj = p;
+        updateEvr();
+        if (landscapeDrawn) {
+          Plotly.restyle("plotA", { x: [xy[proj].x], y: [xy[proj].y] });
+          Plotly.restyle("plotB", { x: [xy[proj].x], y: [xy[proj].y] });
+        }
+      });
+      wireSeg("colorSeg", "data-mode", function (m) {
+        colorMode = m;
+        restyleLandscape();
+        if (view === "hyper") drawHyper();
+      });
+      document.getElementById("copyAB").addEventListener("click", function () {
+        for (var k = 0; k < 4; k++) setSlider("B", k, cA[k]);
+        schedule();
+      });
+
+      // The page ships one theme, so there is nothing to listen for. The
+      // previous matchMedia + data-theme MutationObserver pair relayed theme
+      // flips to Plotly, but only refreshed layout — the tok()-derived trace
+      // colours were never restyled, so overlay colours went stale after a
+      // flip. Committing to light retires both the listener and that bug.
+  }
+
+  function fail(what, err) {
+    if (window.console && console.error) console.error(what, err);
+    ["chartA", "chartB"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) {
+        el.innerHTML = '<div class="loading err">' + esc(what) + "<br>" +
+          esc(err && err.message ? err.message : String(err)) + "</div>";
+      }
+    });
+  }
+
+  // Loading and start-up are reported separately: an exception thrown while
+  // building the page is not a failure to fetch the data, and saying so sends
+  // anyone debugging it to the wrong place.
+  fetch("landscape_data.json")
+    .then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status + " " + r.statusText);
+      return r.json();
+    })
+    .catch(function (err) {
+      fail("could not load landscape_data.json", err);
+      throw err;
+    })
+    .then(function (data) {
+      try {
+        boot(data);
+      } catch (err) {
+        fail("landscape_data.json loaded, but start-up failed", err);
+      }
+    })
+    .catch(function () { /* already reported above */ });
+})();
+</script>
