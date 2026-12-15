@@ -1,0 +1,69 @@
+{
+  "label": "FLD-a (designed)",
+  "note": "Antibody designed by fld-a's MCMC and scored with its calibrated Potts model, which discriminates only at RBD 484/485/486/493. Only 484 and 493 vary in this hypercube, so affinity takes four values and is flat along the other thirteen loci.",
+  "RT_kcal": 0.592,
+  "paratope_indices": [
+    4,
+    6,
+    1,
+    17,
+    6,
+    7,
+    7,
+    9,
+    7,
+    1,
+    15
+  ],
+  "paratope_letters": "LWMRWYYGYME",
+  "paratope_residues": [
+    "YA101",
+    "EA102",
+    "AA103",
+    "RA104",
+    "YA109",
+    "YA110",
+    "YB32",
+    "SB91",
+    "YB92",
+    "SB93",
+    "TB94"
+  ],
+  "antigen_wildtype": {
+    "484": "E",
+    "485": "G",
+    "486": "F",
+    "493": "Q"
+  },
+  "loci": {
+    "484": "S:E484A",
+    "493": "S:Q493R"
+  },
+  "values": {
+    "00": {
+      "dG": -14.915234643611052,
+      "log10Ka": 10.941898820967053
+    },
+    "01": {
+      "dG": -15.16475342941639,
+      "log10Ka": 11.124947185504988
+    },
+    "10": {
+      "dG": -13.02104310969725,
+      "log10Ka": 9.552309410753166
+    },
+    "11": {
+      "dG": -13.231639183730945,
+      "log10Ka": 9.706803858157427
+    }
+  },
+  "provenance": {
+    "repo": "fld-a (Mohanty & Shakhnovich)",
+    "source": "evotrap_plots_wt.ipynb, stored output of the `evotrap_data` cell",
+    "model": "models/calibrated_antibody_potts.pt",
+    "design_concentration_M": 1e-08,
+    "conc_index": 6,
+    "iteration": 2,
+    "iteration_source": "best_designed_ab_list"
+  }
+}

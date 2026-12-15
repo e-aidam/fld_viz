@@ -41,13 +41,50 @@ choosing this form.
 
 $K_D$ comes from the `log10Kd_*` columns, which hold $-\log_{10} K_D$, so
 $1/K_D = 10^{(\text{column})}$. Median $K_D$: ACE2 1.7 nM, CB6 12.8 nM, LY-CoV555 72.8 nM,
-REGN10987 0.43 nM, S309 1.33 nM. Affinities too weak to measure are pinned at
+REGN10987 0.43 nM, S309 1.33 nM, FLD-a 21.6 pM. Affinities too weak to measure are pinned at
 $-\log_{10} K_D = 5$; that floor affects 49.6% of genotypes for CB6, 39.5% for LY-CoV555, 27.7% for
-REGN10987 and none for S309.
+REGN10987 and none for S309. The floor does not apply to FLD-a, which is computed rather than
+measured — see below.
 
 **Zero antibody is not a flat landscape** under this model. With every $a_i = 0$,
 $F = h/(1+h)$, which still varies with ACE2 affinity — from 0.001 to 0.991 across the 32,768
 genotypes.
+
+## The designed antibody
+
+The first four antibodies are real and measured by Tite-seq. The fifth, **FLD-a (designed)**, is
+not: it is an antibody produced by the MCMC paratope design in
+[`fld-a`](https://github.com/vaibhav-mohanty/fld-a) (Mohanty & Shakhnovich, *Biophysical fitness
+landscape design traps viral evolution*) and scored with that paper's calibrated Potts model. It
+answers the request in `project_proposal/comments.md`: show what happens with a designed antibody
+instead of the standard ones.
+
+`scripts/extract_flda_antibody.py` runs once against a local `fld-a` checkout and writes
+`data/flda_antibody.json`; `build_landscape_data.py` reads that small file, so the regular build
+needs neither PyTorch nor the sibling clone. The paratope shipped here is `LWMRWYYGYME`, the
+`best_designed_ab_list` pick at a design concentration of 10 nM.
+
+**It varies at only two loci.** The Potts model was trained on the LY-CoV555 epitope and sees four
+antigen positions — RBD 484, 485, 486 and 493. Only `S:E484A` and `S:Q493R` vary across this
+hypercube, so the designed antibody's affinity takes exactly **four** distinct values and is flat
+along the other thirteen axes. This is the reach of the published model, not an approximation made
+here. (Fitness itself still varies along all fifteen, because ACE2 affinity does.)
+
+| E484A | Q493R | $\Delta G$ (kcal/mol) | $K_D$ |
+|---|---|---|---|
+| — | — | −14.92 | 11.4 pM |
+| — | ✓ | −15.16 | 7.5 pM |
+| ✓ | — | −13.02 | 280 pM |
+| ✓ | ✓ | −13.23 | 196 pM |
+
+So E484A, the Omicron escape mutation that floors LY-CoV555 entirely, costs the designed antibody
+about 1.9 kcal/mol — roughly 25× in affinity — and it still binds sub-nanomolar. That is the
+trapping result, and it is visible in the default view: at an equal 10 nM dose, this one antibody
+pulls the fitness peak to **0.749**, below the **0.942** the four measured antibodies reach
+together.
+
+Because `DEFAULT_REF_AB` leaves FLD-a switched off, the effect-weighted PCA coordinates and
+explained-variance figures are bit-identical to those computed before it was added.
 
 ## Relationship to the Wang et al. model
 
@@ -108,11 +145,13 @@ with replicate *i* sharing a random seed between the two environments so compari
 ## Layout
 
 ```
-data/fitness_data.csv          affinity data (Moulana et al., via Wang et al.)
-scripts/build_landscape_data.py  builds viz/landscape_data.json
-viz/index.html                 the interactive tool
-viz/landscape_data.json        generated payload (~1.7 MB)
-notebooks/                     PCA and Walsh-spectrum analyses
+data/fitness_data.csv             affinity data (Moulana et al., via Wang et al.)
+data/flda_antibody.json           the designed antibody, extracted from fld-a
+scripts/build_landscape_data.py   builds viz/landscape_data.json
+scripts/extract_flda_antibody.py  regenerates data/flda_antibody.json (needs ../fld-a)
+viz/index.html                    the interactive tool
+viz/landscape_data.json           generated payload (~1.8 MB)
+notebooks/                        PCA and Walsh-spectrum analyses
 ```
 
 Rebuild the payload with:
@@ -121,7 +160,16 @@ Rebuild the payload with:
 uv run scripts/build_landscape_data.py
 ```
 
-The script declares its own dependencies inline (PEP 723), so it needs no environment setup.
+Both scripts declare their dependencies inline (PEP 723), so neither needs environment setup.
+`extract_flda_antibody.py` is the only one that pulls in PyTorch, and it only needs to be re-run to
+swap in a different designed antibody:
+
+```sh
+uv run scripts/extract_flda_antibody.py --fld-a ../fld-a [--conc-index N] [--iteration N]
+```
+
+`viz/landscape_data.json` is committed deliberately: the Pages workflow uploads `viz/` as-is and
+never runs the Python, so a stale payload would ship a stale site.
 
 ## References
 

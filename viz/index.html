@@ -571,6 +571,23 @@
       <span class="mono">fld-a</span>'s <span class="mono">HOST_CONC</span>.
     </p>
     <p>
+      <strong>The fifth antibody is designed, not measured.</strong>
+      <span class="mono">FLD-a (designed)</span> is an antibody produced by
+      <span class="mono">fld-a</span>'s MCMC paratope design and scored with that paper's
+      calibrated Potts model, rather than by Tite-seq. That model was trained on the
+      LY-CoV555 epitope and sees only four antigen positions &mdash; RBD 484, 485, 486 and
+      493 &mdash; of which just two, <span class="mono">E484A</span> and
+      <span class="mono">Q493R</span>, vary across this hypercube. Its affinity therefore
+      takes <strong>four distinct values</strong> and is flat along the other thirteen
+      axes. That is the reach of the published model, not a shortcut: it binds at
+      7.5&ndash;280 pM, so <span class="mono">E484A</span> costs it about 25&times; in
+      affinity and it still holds the Omicron escape peak far more tightly than
+      LY-CoV555, which is floored there. Panel B opens with it alone at the same
+      10 nM the cocktail in panel A uses, so the two differ only in
+      <em>which</em> antibody is present: that one designed antibody pulls the
+      fitness peak to 0.749, below the 0.942 the four measured ones reach together.
+    </p>
+    <p>
       <strong>Removing all antibody does not flatten the landscape.</strong> With every
       concentration at zero, <span class="mono">F = h/(1 + h)</span>, which still varies with ACE2
       affinity &mdash; from 0.001 to 0.991 across the 32,768 genotypes. Clear a panel's sliders to
@@ -593,11 +610,17 @@
 (function () {
   "use strict";
 
-  var AB_SHORT = ["CB6", "LY-CoV555", "REGN10987", "S309"];
-  // Antibody concentrations in molar. A = reference cocktail at 10 nM each,
-  // B = a single antibody driven to 1 uM.
-  var DEFAULT_A = [1e-8, 1e-8, 1e-8, 1e-8];
-  var DEFAULT_B = [1e-6, 0, 0, 0];
+  var AB_SHORT = ["CB6", "LY-CoV555", "REGN10987", "S309", "FLD-a (designed)"];
+  // Antibody concentrations in molar. A = the four measured antibodies as a
+  // reference cocktail at 10 nM each, with the designed antibody off, which
+  // reproduces the landscape as it stood before FLD-a was added. B = the
+  // designed antibody alone, at that same 10 nM, so the panels differ only in
+  // which antibody is present and not in dose. One designed antibody pulls the
+  // peak lower than all four measured ones together: 0.749 against 0.942.
+  // (It is not set higher than this on purpose. At 1 uM it drives the whole
+  // landscape under 0.03 and panel B goes featureless.)
+  var DEFAULT_A = [1e-8, 1e-8, 1e-8, 1e-8, 0];
+  var DEFAULT_B = [0, 0, 0, 0, 1e-8];
   var ACE_CONC = 1e-8;   // host receptor, fixed at fld-a's HOST_CONC
   var N_LOCI = 15;
   var SIZE = 1 << N_LOCI;
@@ -634,11 +657,12 @@
   // concentration below is in molar. `u` holds 1/Kd for ACE2 and `V[k]` holds
   // 1/Kd for antibody k.
   function computeF(out, c) {
-    var v0 = V[0], v1 = V[1], v2 = V[2], v3 = V[3];
-    var c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3];
+    var v0 = V[0], v1 = V[1], v2 = V[2], v3 = V[3], v4 = V[4];
+    var c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3], c4 = c[4];
     for (var i = 0; i < n; i++) {
       var h = ACE_CONC * u[i];
-      out[i] = h / (1 + h + c0 * v0[i] + c1 * v1[i] + c2 * v2[i] + c3 * v3[i]);
+      out[i] = h / (1 + h + c0 * v0[i] + c1 * v1[i] + c2 * v2[i] + c3 * v3[i] +
+        c4 * v4[i]);
     }
   }
 
@@ -1617,7 +1641,7 @@
       '<button type="button" class="btn">Clear all</button>';
     rail.appendChild(head);
     head.querySelector("button").addEventListener("click", function () {
-      for (var k = 0; k < 4; k++) setSlider(panel, k, 0);
+      for (var k = 0; k < AB_SHORT.length; k++) setSlider(panel, k, 0);
       schedule();
     });
 
@@ -1721,7 +1745,8 @@
       codes = u16(D.codes);
       // 1/Kd for ACE2 and for each antibody, in M^-1.
       u = f32(D.cols.kaAce);
-      V = [f32(D.cols.ka0), f32(D.cols.ka1), f32(D.cols.ka2), f32(D.cols.ka3)];
+      V = [f32(D.cols.ka0), f32(D.cols.ka1), f32(D.cols.ka2), f32(D.cols.ka3),
+           f32(D.cols.ka4)];
       xy.onehot = { x: f32(D.cols.xOnehot), y: f32(D.cols.yOnehot) };
       xy.effect = { x: f32(D.cols.xEffect), y: f32(D.cols.yEffect) };
       shortNames = D.mutations.map(function (m) { return m.replace(/^S:/, ""); });
@@ -1806,7 +1831,7 @@
         if (view === "hyper") drawHyper();
       });
       document.getElementById("copyAB").addEventListener("click", function () {
-        for (var k = 0; k < 4; k++) setSlider("B", k, cA[k]);
+        for (var k = 0; k < AB_SHORT.length; k++) setSlider("B", k, cA[k]);
         schedule();
       });
 

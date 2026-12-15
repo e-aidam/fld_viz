@@ -54,9 +54,20 @@ AB_LABELS = ["CB6 (LY-CoV016)", "LY-CoV555", "REGN10987", "S309"]
 # Affinities too weak to measure are pinned at -log10 Kd = 5.
 FLOOR_LOG10 = 5.0
 
+# A fifth antibody, designed by fld-a's MCMC rather than measured. Its four
+# affinities come from fld-a's calibrated Potts model; see
+# scripts/extract_flda_antibody.py, which writes this file.
+FLDA_JSON = ROOT / "data" / "flda_antibody.json"
+FLDA_LABEL = "FLD-a (designed)"
+
+AB_ALL_LABELS = [*AB_LABELS, FLDA_LABEL]
+N_AB = len(AB_ALL_LABELS)
+
 N_LOCI = 15
-# Reference antibody environment: all four at 10 nM.
-DEFAULT_REF_AB = np.full(len(AB_LOG), 1e-8)
+# Reference antibody environment: the four measured antibodies at 10 nM, and the
+# designed one switched off, so the default view is the landscape as it was
+# before FLD-a existed. Raising its slider is the comparison.
+DEFAULT_REF_AB = np.array([1e-8] * len(AB_LOG) + [0.0])
 
 
 def parse_genotypes(series: pd.Series) -> np.ndarray:
@@ -83,6 +94,32 @@ def mutation_names(df: pd.DataFrame, bits: np.ndarray) -> list[str]:
         if names[locus] is None:
             names[locus] = name
     return [n if n else f"locus{j}" for j, n in enumerate(names)]
+
+
+def flda_ka(bits: np.ndarray, names: list[str]) -> np.ndarray:
+    """1/Kd for the designed antibody, one value per genotype.
+
+    fld-a's Potts model discriminates only at RBD 484/485/486/493, and only 484
+    and 493 vary across this hypercube, so the result takes four distinct values
+    and is flat along the other thirteen loci. That is the published model's
+    reach, not a shortcut taken here.
+    """
+    spec = json.loads(FLDA_JSON.read_text())
+    try:
+        j484 = names.index(spec["loci"]["484"])
+        j493 = names.index(spec["loci"]["493"])
+    except ValueError:
+        raise SystemExit(
+            f"{FLDA_JSON.name} expects loci {spec['loci']['484']} and "
+            f"{spec['loci']['493']}, which are not among this dataset's mutations"
+        ) from None
+
+    log10ka = np.empty(len(bits))
+    for b484 in (0, 1):
+        for b493 in (0, 1):
+            mask = (bits[:, j484] == b484) & (bits[:, j493] == b493)
+            log10ka[mask] = spec["values"][f"{b484}{b493}"]["log10Ka"]
+    return np.power(10.0, log10ka)
 
 
 def fitness(ka_ace: np.ndarray, ka_ab: np.ndarray, ace_conc: float,
@@ -134,21 +171,29 @@ def main() -> None:
     # ---- association constants ---------------------------------------------
     # The CSV's log10Kd_* columns hold -log10 Kd, so 1/Kd = 10**(column).
     ka_ace = np.power(10.0, df[ACE2_LOG].to_numpy(float))
-    ka_ab = np.empty((len(df), len(AB_LOG)))
+    ka_ab = np.empty((len(df), N_AB))
     for k, col in enumerate(AB_LOG):
         ka_ab[:, k] = np.power(10.0, df[col].to_numpy(float))
         frac = float((df[col].to_numpy(float) <= FLOOR_LOG10 + 1e-4).mean())
         print(f"  {AB_LABELS[k]:<18} floored {frac:6.1%}  "
               f"median Kd {1.0 / np.median(ka_ab[:, k]):.3g} M")
+    # The designed antibody is computed, not measured, so the detection floor
+    # does not apply to it.
+    ka_ab[:, -1] = flda_ka(bits, names)
+    n_flda = len(np.unique(ka_ab[:, -1]))
+    print(f"  {FLDA_LABEL:<18} {n_flda} distinct   "
+          f"median Kd {1.0 / np.median(ka_ab[:, -1]):.3g} M  "
+          f"(varies only at 484/493)")
     print(f"  {'ACE2':<18} {'':14} median Kd {1.0 / np.median(ka_ace):.3g} M")
 
     f_ref = fitness(ka_ace, ka_ab, ACE2_CONC, DEFAULT_REF_AB)
-    print(f"  reference condition ([ACE2]=10 nM, all antibodies 10 nM): "
+    print(f"  reference condition ([ACE2]=10 nM, measured antibodies 10 nM, "
+          f"FLD-a off): "
           f"F {f_ref.min():.4f} .. {f_ref.max():.4f}")
 
     # Unlike the Wang logistic form, removing all antibody does NOT flatten the
     # landscape here: F = h/(1+h) still varies with ACE2 affinity.
-    f_noab = fitness(ka_ace, ka_ab, ACE2_CONC, np.zeros(len(AB_LOG)))
+    f_noab = fitness(ka_ace, ka_ab, ACE2_CONC, np.zeros(N_AB))
     print(f"  no antibody: F {f_noab.min():.4f} .. {f_noab.max():.4f} "
           f"(std {f_noab.std():.4f}) — a real landscape, not flat")
 
@@ -183,7 +228,7 @@ def main() -> None:
         "aceConc": ACE2_CONC,
         "fullCube": bool(full_cube),
         "mutations": names,
-        "antibodies": AB_LABELS,
+        "antibodies": AB_ALL_LABELS,
         "defaultAb": DEFAULT_REF_AB.tolist(),
         "effectWeights": [float(w) for w in weights],
         "evr": {
@@ -199,7 +244,7 @@ def main() -> None:
             "xEffect": b64_f32(xy_eff[:, 0]),
             "yEffect": b64_f32(xy_eff[:, 1]),
             "kaAce": b64_f32(ka_ace),
-            **{f"ka{k}": b64_f32(ka_ab[:, k]) for k in range(len(AB_LOG))},
+            **{f"ka{k}": b64_f32(ka_ab[:, k]) for k in range(N_AB)},
         },
     }
 
